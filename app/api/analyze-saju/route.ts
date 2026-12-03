@@ -17,43 +17,33 @@ import Anthropic from "@anthropic-ai/sdk";
  * 만세력으로 도출한 base 위에 AI는 서술 텍스트만 생성.
  * 점수/타임라인/월별 인연운/궁합점수/MBTI/직업 등은 모두 base(만세력)에서 결정됨.
  */
-async function generateNarrativeWithClaude(
-  name: string,
-  birthYear: number,
-  birthMonth: number,
-  birthDay: number,
-  birthHour: number,
-  gender: "male" | "female",
-  base: ReturnType<typeof buildSpouseAnalysisBase>,
-  manseryeokContext: string,
-  sajuContext: string,
-): Promise<Partial<SajuAnalysis> | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
-  if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
-
+/** JSON 파싱 + 잘림 복구 헬퍼 */
+function safeParseJSON(text: string): Record<string, unknown> | null {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  const jsonStr = match[0];
   try {
-    const client = new Anthropic({ apiKey });
-    const spouseLabel = gender === "male" ? "여성 배우자" : "남성 배우자";
-    const genderLabel = gender === "male" ? "남성" : "여성";
-    const hourStr = birthHour >= 0 ? `${birthHour}시` : "시간 모름";
+    return JSON.parse(jsonStr);
+  } catch {
+    const repaired = jsonStr
+      .replace(/,\s*"[^"]*":\s*"[^"]*$/, '"')
+      .replace(/,\s*"[^"]*":\s*\{[^}]*$/, '')
+      .replace(/,\s*\[[^\]]*$/, '')
+      .replace(/,\s*$/, '') + "}";
+    try { return JSON.parse(repaired); } catch { return null; }
+  }
+}
 
-    const systemMsg = `당신은 35년 경력 사주명리학 전문가이자 MZ 세대 감성의 연애 콘텐츠 작가입니다.
-만세력 데이터를 근거로 ${spouseLabel}의 서술 텍스트를 작성합니다.
-반드시 순수 JSON만 응답하세요 (마크다운 코드블록, 설명 텍스트 금지).`;
-
-    const prompt = `아래 만세력 분석 데이터를 근거로 ${spouseLabel}의 서술 텍스트만 작성하세요.
-점수·시기·MBTI·직업 등 수치/구조 필드는 이미 만세력에서 도출되었으므로 작성하지 마세요.
-
-[필수 문체 지침 — 이것이 가장 중요합니다]
-- 친한 친구가 솔직하게 말해주는 톤. 학술 보고서나 딱딱한 설명 절대 금지.
-- "마치 ~처럼", "~하는 것 같아요" 비유를 적극 활용
-- 읽는 사람이 "맞아, 이런 사람 있잖아!" 하고 고개 끄덕이게 만들 것
-- 설레고 기대되는 감정을 자연스럽게 건드릴 것 (두근두근 설렘 유발)
-- "~합니다" 단정체가 아니라 "~할 수 있어요", "~겠죠?" 공감체 혼용
-- 이 사람의 이름(${name})을 자연스럽게 섞어서 개인화
-- 뻔한 말 절대 금지: "노력하면 됩니다", "균형이 중요합니다" 같은 표현 금지
-
-[기본 정보]
+/** 공통 컨텍스트 블록 생성 */
+function buildCommonContext(
+  name: string, birthYear: number, birthMonth: number, birthDay: number,
+  birthHour: number, gender: "male" | "female",
+  base: ReturnType<typeof buildSpouseAnalysisBase>,
+  sajuContext: string, manseryeokContext: string,
+): string {
+  const genderLabel = gender === "male" ? "남성" : "여성";
+  const hourStr = birthHour >= 0 ? `${birthHour}시` : "시간 모름";
+  return `[기본 정보]
 - 이름: ${name}
 - 생년월일시: ${birthYear}년 ${birthMonth}월 ${birthDay}일 ${hourStr}
 - 성별: ${genderLabel}
@@ -70,58 +60,142 @@ ${manseryeokContext}
 - 결혼 타임라인: ${base.timeline.meetAge} 만남 → ${base.timeline.datingPeriod} 연애 → ${base.timeline.marriageAge} 결혼
 - 케미 타입: ${base.chemistryType?.name ?? ""} ${base.chemistryType?.emoji ?? ""}
 - 인연 준비도: ${base.readiness?.score ?? 0}점
-- 사랑 언어: 주 ${base.loveLanguage?.primary} / 보조 ${base.loveLanguage?.secondary}
+- 사랑 언어: 주 ${base.loveLanguage?.primary} / 보조 ${base.loveLanguage?.secondary}`;
+}
 
-위 만세력 결정 결과와 모순되지 않는 범위에서만 서술 텍스트를 작성하세요.
-순수 JSON만 응답하세요 (마크다운 코드블록 없이):
+const STYLE_GUIDE = `[필수 문체 지침]
+- 친한 친구가 솔직하게 말해주는 톤. 학술 보고서나 딱딱한 설명 절대 금지.
+- "마치 ~처럼", "~하는 것 같아요" 비유를 적극 활용
+- 읽는 사람이 "맞아, 이런 사람 있잖아!" 하고 고개 끄덕이게 만들 것
+- 설레고 기대되는 감정을 자연스럽게 건드릴 것 (두근두근 설렘 유발)
+- "~합니다" 단정체가 아니라 "~할 수 있어요", "~겠죠?" 공감체 혼용
+- 뻔한 말 절대 금지: "노력하면 됩니다", "균형이 중요합니다" 같은 표현 금지`;
+
+/**
+ * 그룹 A: 핵심 인물 묘사 — 외모/성격/연애/심리 (깊이 있게)
+ */
+async function generateCharacterNarrative(
+  name: string, birthYear: number, birthMonth: number, birthDay: number,
+  birthHour: number, gender: "male" | "female",
+  base: ReturnType<typeof buildSpouseAnalysisBase>,
+  manseryeokContext: string, sajuContext: string,
+): Promise<Partial<SajuAnalysis> | null> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
+
+  try {
+    const client = new Anthropic({ apiKey });
+    const spouseLabel = gender === "male" ? "여성 배우자" : "남성 배우자";
+    const ctx = buildCommonContext(name, birthYear, birthMonth, birthDay, birthHour, gender, base, sajuContext, manseryeokContext);
+
+    const prompt = `${spouseLabel}의 외모·성격·연애 묘사에 집중하세요. 이 사람이 어떤 사람인지 선명하게 그려주세요.
+${name}이라는 이름을 자연스럽게 섞어서 개인화하세요.
+
+${STYLE_GUIDE}
+
+${ctx}
+
+[집중 지시] 아래 7개 필드에만 온 힘을 쏟아 깊이 있고 생생하게 작성하세요.
+각 필드마다 충분한 분량(3-5문장)으로 작성하세요. 짧게 쓰지 마세요.
+순수 JSON만 응답하세요:
 {
-  "animalFace": { "type": "오행 매핑 참고: 木→사슴상(🦌 길고 단정한 이목구비)/火→고양이상(🐱 날카롭고 도도한 느낌)/土→강아지상(🐶 둥글고 친근한 인상)/金→여우상(🦊 세련되고 날렵한 얼굴)/水→토끼상(🐰 맑고 순수한 눈매). 일간 오행 기반으로 선택", "emoji": "해당 이모지", "desc": "왜 이 동물상인지 눈코입 특징 1문장" },
+  "animalFace": { "type": "오행 매핑: 木→사슴상(🦌)/火→고양이상(🐱)/土→강아지상(🐶)/金→여우상(🦊)/水→토끼상(🐰). 일간 오행 기반으로 선택", "emoji": "해당 이모지", "desc": "왜 이 동물상인지 구체적 눈코입 특징 2문장" },
   "celebrityLookalikes": [{"name": "한국 연예인 실명", "likePart": "닮은 부위", "reason": "닮은 이유 한 줄"}, {"name": "...", "likePart": "...", "reason": "..."}, {"name": "...", "likePart": "...", "reason": "..."}],
-  "description": "배우자 외모 설명 2-3문장. '마치 ~처럼' 비유로 시각적으로 묘사. 딱딱한 나열이 아니라 실제로 마주쳤을 때의 첫인상 느낌으로. (일간 오행 특성 반영)",
-  "personality": "성격 설명 3-4문장. 일상에서 드러나는 구체적 행동·말투로. '이런 사람 있잖아요~' 공감 유도. (만세력 일간/십신 특성 반영)",
-  "loveStyle": "연애 스타일 2-3문장. '연애할 때 ~하는 타입이에요' 식으로 구체적이고 공감되게. 설레는 감정 유발. (만세력 사랑언어와 일치)",
-  "firstMeet": "첫 만남 시나리오 2-3문장. 영화 장면처럼 생생하게 묘사. '이런 상황에서 만나겠구나!' 기대감 유발. (만세력 시기/상황과 일치)",
-  "lifeStyle": "라이프스타일 2-3문장. 구체적인 취미·일상·소비 패턴. '나랑 잘 맞겠다/안 맞겠다' 판단할 수 있게.",
-  "nameHint": "이름 힌트 1문장. 구체적 초성·계열로 '혹시 이 이름 아니에요?' 느낌으로 신기하게.",
-  "pastLife": "전생 인연 이야기 3-4문장. 구체적 시대·장소·상황으로 드라마틱하게. 감성적이고 설레게 마무리.",
-  "kakaoFirstMessage": "배우자가 처음 보낼 카카오톡 메시지 (성격에 딱 맞는 말투로, 받으면 심장 두근할 만큼 자연스럽게, 1-2문장)",
-  "firstDate": "첫 데이트 코스 2-3문장. 구체적 장소·활동을 '이런 데이트 가고 싶다!' 느낌으로 생생하게.",
-  "conflictAndMakeup": "갈등 & 화해 패턴 2-3문장. '이럴 때 이렇게 싸우고 이렇게 풀려요' 아주 현실적으로. 공감 100%",
-  "myCharm": "배우자 눈에 비친 나의 매력 2-3문장. ${name}님이 상대방 눈에 어떻게 보이는지. 뭉클하거나 설레게.",
-  "warnType": "조심해야 할 악연 유형 2-3문장. 구체적 성격·행동 패턴으로 '이런 사람 조심해요!' 현실 경고.",
-  "celebrityVibe": "닮은꼴 연예인 분위기 1-2문장. 한국 연예인 실명 가능. '딱 이 느낌이에요!' 납득 가게.",
-  "partnerPsychology": "배우자 심리 분석 2-3문장. 어떤 사람에게 마음이 열리는지, 어떤 순간 사랑에 빠지는지. ${name}님이 읽으면 '이 사람 내가 잡을 수 있겠다!' 희망 주게."
+  "description": "배우자 외모 4-5문장. 첫인상, 얼굴형, 눈빛, 피부, 헤어스타일, 분위기를 '처음 마주쳤을 때의 느낌'으로. 마치 소설 첫 장면처럼 시각적으로.",
+  "personality": "성격 5-6문장. 구체적 에피소드와 행동 패턴으로. '카페에서 메뉴 고를 때 이런 식이에요', '친구랑 싸우면 이렇게 반응해요' 수준의 디테일. 장점과 단점 모두.",
+  "loveStyle": "연애 스타일 4-5문장. 연인에게 하는 구체적 행동, 질투할 때 반응, 기념일 챙기는 방식, 카톡 답장 스타일까지. 만세력 사랑언어(${base.loveLanguage?.primary})와 일치하게.",
+  "myCharm": "배우자 눈에 비친 ${name}님의 매력 3-4문장. 1인칭(배우자 시점)으로. '처음 봤을 때 당신의 ○○가...' 형식. 구체적이고 뭉클하게.",
+  "partnerPsychology": "배우자 심리 분석 3-4문장. 어떤 순간에 마음이 열리는지, 어떤 말에 약한지, 어떻게 접근하면 호감이 올라가는지. ${name}님이 읽으면 실전에 써먹을 수 있게 구체적으로."
 }`;
 
     const response = await client.messages.create({
       model: "claude-sonnet-4-6",
-      max_tokens: 5000,
+      max_tokens: 4000,
       temperature: 0.85,
-      system: systemMsg,
+      system: `당신은 35년 경력 사주명리학 전문가이자 MZ 세대 감성의 연애 콘텐츠 작가입니다.
+${spouseLabel}의 인물 묘사를 깊이 있게 작성합니다. 반드시 순수 JSON만 응답하세요.`,
       messages: [{ role: "user", content: prompt }],
     });
 
     const text = response.content[0].type === "text" ? response.content[0].text : "";
-    const match = text.match(/\{[\s\S]*\}/);
-    if (!match) return null;
-
-    // JSON 잘림 복구 (토큰 부족으로 중간에 잘렸을 때)
-    let jsonStr = match[0];
-    try {
-      return JSON.parse(jsonStr) as Partial<SajuAnalysis>;
-    } catch {
-      // 열린 문자열/객체 닫기 시도
-      const repaired = jsonStr
-        .replace(/,\s*"[^"]*":\s*"[^"]*$/, '"')  // 잘린 key-value
-        .replace(/,\s*"[^"]*":\s*\{[^}]*$/, '')   // 잘린 object
-        .replace(/,\s*\[[^\]]*$/, '')              // 잘린 array
-        .replace(/,\s*$/, '') + "}";
-      try { return JSON.parse(repaired) as Partial<SajuAnalysis>; } catch { return null; }
-    }
+    return safeParseJSON(text) as Partial<SajuAnalysis> | null;
   } catch (err) {
-    console.error("Claude narrative API error:", err);
+    console.error("Claude character narrative error:", err);
     return null;
   }
+}
+
+/**
+ * 그룹 B: 스토리/시나리오 — 첫만남/전생/카톡/데이트/갈등 (생생하게)
+ */
+async function generateStoryNarrative(
+  name: string, birthYear: number, birthMonth: number, birthDay: number,
+  birthHour: number, gender: "male" | "female",
+  base: ReturnType<typeof buildSpouseAnalysisBase>,
+  manseryeokContext: string, sajuContext: string,
+): Promise<Partial<SajuAnalysis> | null> {
+  const apiKey = process.env.ANTHROPIC_API_KEY;
+  if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
+
+  try {
+    const client = new Anthropic({ apiKey });
+    const spouseLabel = gender === "male" ? "여성 배우자" : "남성 배우자";
+    const ctx = buildCommonContext(name, birthYear, birthMonth, birthDay, birthHour, gender, base, sajuContext, manseryeokContext);
+
+    const prompt = `${spouseLabel}와의 만남·인연 스토리에 집중하세요. 영화 각본처럼 장면을 생생하게 그려주세요.
+${name}이라는 이름을 자연스럽게 섞어서 개인화하세요.
+
+${STYLE_GUIDE}
+
+${ctx}
+
+[집중 지시] 아래 8개 필드에만 온 힘을 쏟아 감성적이고 생생하게 작성하세요.
+각 필드마다 충분한 분량으로 작성하세요. 짧게 쓰지 마세요.
+순수 JSON만 응답하세요:
+{
+  "firstMeet": "첫 만남 시나리오 4-5문장. 영화 장면처럼. 계절감, 장소 디테일, 첫 눈이 마주치는 순간, 심장이 두근거리는 묘사. 만세력 시기(${base.meetTiming.ageRange}, ${base.meetTiming.season})와 일치.",
+  "pastLife": "전생 인연 이야기 5-6문장. 구체적 시대·장소·상황·감정으로 단편소설처럼. '그때도 이렇게 마주쳤었구나' 소름끼치는 감동.",
+  "kakaoFirstMessage": "배우자가 처음 보낼 카카오톡 메시지. 성격에 딱 맞는 말투, 이모지 사용법, 문장 길이까지 현실감 있게. 받으면 심장 두근할 만큼.",
+  "firstDate": "첫 데이트 코스 4-5문장. 시간 흐름대로(오후~저녁). 구체적 장소명(실제 존재하는 곳), 뭘 먹고 뭘 하는지, 어떤 대화를 나누는지까지.",
+  "conflictAndMakeup": "갈등 & 화해 패턴 4-5문장. 뭘로 싸우는지(구체적 상황), 싸울 때 각자 반응, 냉전 기간, 어떻게 화해하는지. 현실적이고 공감 100%.",
+  "lifeStyle": "라이프스타일 3-4문장. 평일 아침 루틴, 주말 보내는 법, 돈 쓰는 패턴, SNS 사용법까지 구체적으로.",
+  "warnType": "조심해야 할 악연 유형 3-4문장. 겉으로는 비슷해 보이지만 결이 다른 사람의 구체적 행동 패턴. '이런 사람은 초반에 이렇게 접근해요' 현실 경고.",
+  "celebrityVibe": "닮은꼴 연예인 분위기 2-3문장. 한국 연예인 실명 사용. 외모뿐 아니라 말투·행동까지 '이 연예인의 ○○한 느낌이에요' 디테일하게."
+}`;
+
+    const response = await client.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 4000,
+      temperature: 0.85,
+      system: `당신은 35년 경력 사주명리학 전문가이자 감성 로맨스 콘텐츠 전문 작가입니다.
+${spouseLabel}와의 인연 스토리를 영화 각본처럼 생생하게 작성합니다. 반드시 순수 JSON만 응답하세요.`,
+      messages: [{ role: "user", content: prompt }],
+    });
+
+    const text = response.content[0].type === "text" ? response.content[0].text : "";
+    return safeParseJSON(text) as Partial<SajuAnalysis> | null;
+  } catch (err) {
+    console.error("Claude story narrative error:", err);
+    return null;
+  }
+}
+
+/**
+ * 두 그룹을 병렬로 호출하고 결과를 합침
+ */
+async function generateNarrativeWithClaude(
+  name: string, birthYear: number, birthMonth: number, birthDay: number,
+  birthHour: number, gender: "male" | "female",
+  base: ReturnType<typeof buildSpouseAnalysisBase>,
+  manseryeokContext: string, sajuContext: string,
+): Promise<Partial<SajuAnalysis> | null> {
+  const [character, story] = await Promise.all([
+    generateCharacterNarrative(name, birthYear, birthMonth, birthDay, birthHour, gender, base, manseryeokContext, sajuContext),
+    generateStoryNarrative(name, birthYear, birthMonth, birthDay, birthHour, gender, base, manseryeokContext, sajuContext),
+  ]);
+
+  if (!character && !story) return null;
+  return { ...(story ?? {}), ...(character ?? {}) };
 }
 
 /**
