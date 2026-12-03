@@ -222,6 +222,209 @@ async function createStoryBlob(imageUrl: string, analysis: SajuAnalysis): Promis
   });
 }
 
+// ── 카카오톡/SNS 공유 카드 이미지 (1200×630 OG 사이즈) ────────────
+async function createShareCardBlob(imageUrl: string, analysis: SajuAnalysis, name: string): Promise<Blob> {
+  const W = 1200, H = 630;
+  const canvas = document.createElement("canvas");
+  canvas.width = W;
+  canvas.height = H;
+  const ctx = canvas.getContext("2d")!;
+
+  // 배경 그라디언트
+  const bg = ctx.createLinearGradient(0, 0, W, H);
+  bg.addColorStop(0, "#0f0a1e");
+  bg.addColorStop(0.5, "#1a1030");
+  bg.addColorStop(1, "#0f0a1e");
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, W, H);
+
+  // 배경 글로우
+  ctx.globalAlpha = 0.15;
+  ctx.fillStyle = "#7c3aed";
+  ctx.beginPath(); ctx.arc(300, 200, 300, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = "#f43f5e";
+  ctx.beginPath(); ctx.arc(900, 450, 250, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+
+  // ── 왼쪽: 몽타주 이미지 (블러 처리) ──
+  const IMG_PAD = 40;
+  const IMG_SIZE = H - IMG_PAD * 2;  // 550px 정사각형
+  const IMG_X = IMG_PAD;
+  const IMG_Y = IMG_PAD;
+  const RADIUS = 24;
+
+  try {
+    const dataUrl = await getImageDataUrl(imageUrl);
+    const img = new Image();
+    await new Promise<void>((resolve, reject) => {
+      img.onload = () => resolve();
+      img.onerror = reject;
+      img.src = dataUrl;
+    });
+
+    // 블러 처리된 몽타주 그리기
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(IMG_X + RADIUS, IMG_Y);
+    ctx.lineTo(IMG_X + IMG_SIZE - RADIUS, IMG_Y);
+    ctx.quadraticCurveTo(IMG_X + IMG_SIZE, IMG_Y, IMG_X + IMG_SIZE, IMG_Y + RADIUS);
+    ctx.lineTo(IMG_X + IMG_SIZE, IMG_Y + IMG_SIZE - RADIUS);
+    ctx.quadraticCurveTo(IMG_X + IMG_SIZE, IMG_Y + IMG_SIZE, IMG_X + IMG_SIZE - RADIUS, IMG_Y + IMG_SIZE);
+    ctx.lineTo(IMG_X + RADIUS, IMG_Y + IMG_SIZE);
+    ctx.quadraticCurveTo(IMG_X, IMG_Y + IMG_SIZE, IMG_X, IMG_Y + IMG_SIZE - RADIUS);
+    ctx.lineTo(IMG_X, IMG_Y + RADIUS);
+    ctx.quadraticCurveTo(IMG_X, IMG_Y, IMG_X + RADIUS, IMG_Y);
+    ctx.closePath();
+    ctx.clip();
+
+    // 상단 50%는 선명하게, 하단 50%는 블러 → 두 번 그린다
+    // 1) 전체 이미지 그리기 (선명)
+    ctx.drawImage(img, IMG_X, IMG_Y, IMG_SIZE, IMG_SIZE);
+
+    // 2) 하단 절반에 블러 오버레이
+    ctx.filter = "blur(18px)";
+    ctx.drawImage(
+      img,
+      0, img.height * 0.4, img.width, img.height * 0.6,
+      IMG_X, IMG_Y + IMG_SIZE * 0.4, IMG_SIZE, IMG_SIZE * 0.6,
+    );
+    ctx.filter = "none";
+
+    // 블러 경계 부드럽게
+    const blendGrad = ctx.createLinearGradient(0, IMG_Y + IMG_SIZE * 0.35, 0, IMG_Y + IMG_SIZE * 0.5);
+    blendGrad.addColorStop(0, "rgba(15,10,30,0)");
+    blendGrad.addColorStop(1, "rgba(15,10,30,0.3)");
+    ctx.fillStyle = blendGrad;
+    ctx.fillRect(IMG_X, IMG_Y + IMG_SIZE * 0.35, IMG_SIZE, IMG_SIZE * 0.15);
+
+    ctx.restore();
+
+    // 이미지 테두리
+    ctx.strokeStyle = "rgba(245,158,11,0.4)";
+    ctx.lineWidth = 2;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(IMG_X + RADIUS, IMG_Y);
+    ctx.lineTo(IMG_X + IMG_SIZE - RADIUS, IMG_Y);
+    ctx.quadraticCurveTo(IMG_X + IMG_SIZE, IMG_Y, IMG_X + IMG_SIZE, IMG_Y + RADIUS);
+    ctx.lineTo(IMG_X + IMG_SIZE, IMG_Y + IMG_SIZE - RADIUS);
+    ctx.quadraticCurveTo(IMG_X + IMG_SIZE, IMG_Y + IMG_SIZE, IMG_X + IMG_SIZE - RADIUS, IMG_Y + IMG_SIZE);
+    ctx.lineTo(IMG_X + RADIUS, IMG_Y + IMG_SIZE);
+    ctx.quadraticCurveTo(IMG_X, IMG_Y + IMG_SIZE, IMG_X, IMG_Y + IMG_SIZE - RADIUS);
+    ctx.lineTo(IMG_X, IMG_Y + RADIUS);
+    ctx.quadraticCurveTo(IMG_X, IMG_Y, IMG_X + RADIUS, IMG_Y);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.restore();
+  } catch { /* 이미지 로드 실패 시 placeholder */ }
+
+  // ── 오른쪽: 텍스트 영역 ──
+  const TX = IMG_X + IMG_SIZE + 50; // 텍스트 시작 X
+  const TW = W - TX - 40;           // 텍스트 영역 너비
+  let ty = 70;
+
+  // 브랜드 뱃지
+  ctx.fillStyle = "rgba(245,158,11,0.15)";
+  const badgeW = 160, badgeH = 32, badgeR = 16;
+  ctx.beginPath();
+  ctx.moveTo(TX + badgeR, ty); ctx.lineTo(TX + badgeW - badgeR, ty);
+  ctx.quadraticCurveTo(TX + badgeW, ty, TX + badgeW, ty + badgeR);
+  ctx.lineTo(TX + badgeW, ty + badgeH - badgeR);
+  ctx.quadraticCurveTo(TX + badgeW, ty + badgeH, TX + badgeW - badgeR, ty + badgeH);
+  ctx.lineTo(TX + badgeR, ty + badgeH); ctx.quadraticCurveTo(TX, ty + badgeH, TX, ty + badgeH - badgeR);
+  ctx.lineTo(TX, ty + badgeR); ctx.quadraticCurveTo(TX, ty, TX + badgeR, ty);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#f59e0b";
+  ctx.font = "bold 18px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+  ctx.textAlign = "left";
+  ctx.fillText("🔮 내님은누구", TX + 14, ty + 22);
+  ty += 60;
+
+  // 타이틀: "OO님의 운명의 상대"
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 36px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+  ctx.textAlign = "left";
+  const titleText = `${name}님의 운명의 상대`;
+  ctx.fillText(titleText, TX, ty);
+  ty += 55;
+
+  // 동물상
+  if (analysis.animalFace) {
+    ctx.font = "44px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+    ctx.fillText(analysis.animalFace.emoji, TX, ty);
+    ctx.fillStyle = "#fbbf24";
+    ctx.font = "bold 28px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+    ctx.fillText(analysis.animalFace.type, TX + 54, ty);
+    ty += 50;
+  }
+
+  // 궁합 한마디
+  if (analysis.compatibility) {
+    ctx.fillStyle = "#d4d4d8";
+    ctx.font = "22px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+    const compLines = wrapText(ctx, `"${analysis.compatibility}"`, TW);
+    compLines.slice(0, 2).forEach((line, i) => {
+      ctx.fillText(line, TX, ty + i * 32);
+    });
+    ty += Math.min(compLines.length, 2) * 32 + 25;
+  }
+
+  // 특성 태그 (최대 3개)
+  const tags = (analysis.characteristics || []).slice(0, 3);
+  if (tags.length > 0) {
+    const tagFont = "bold 18px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+    ctx.font = tagFont;
+    let tagX = TX;
+    tags.forEach((tag) => {
+      const tw = ctx.measureText(tag).width + 24;
+      const tagH = 34, tagR = 17;
+      // 태그 배경
+      ctx.fillStyle = "rgba(251,191,36,0.15)";
+      ctx.beginPath();
+      ctx.moveTo(tagX + tagR, ty); ctx.lineTo(tagX + tw - tagR, ty);
+      ctx.quadraticCurveTo(tagX + tw, ty, tagX + tw, ty + tagR);
+      ctx.lineTo(tagX + tw, ty + tagH - tagR);
+      ctx.quadraticCurveTo(tagX + tw, ty + tagH, tagX + tw - tagR, ty + tagH);
+      ctx.lineTo(tagX + tagR, ty + tagH); ctx.quadraticCurveTo(tagX, ty + tagH, tagX, ty + tagH - tagR);
+      ctx.lineTo(tagX, ty + tagR); ctx.quadraticCurveTo(tagX, ty, tagX + tagR, ty);
+      ctx.closePath(); ctx.fill();
+      // 태그 텍스트
+      ctx.fillStyle = "#fbbf24";
+      ctx.font = tagFont;
+      ctx.fillText(tag, tagX + 12, ty + 23);
+      tagX += tw + 10;
+    });
+    ty += 55;
+  }
+
+  // 하단: CTA
+  ctx.fillStyle = "rgba(245,158,11,0.9)";
+  ctx.font = "bold 22px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
+  ctx.fillText("👉 나도 해보기  naenim.com", TX, H - 50);
+
+  // 하단 그라디언트 라인
+  const lineGrad = ctx.createLinearGradient(TX, H - 20, TX + TW, H - 20);
+  lineGrad.addColorStop(0, "rgba(245,158,11,0.6)");
+  lineGrad.addColorStop(1, "rgba(244,63,94,0.6)");
+  ctx.strokeStyle = lineGrad;
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(TX, H - 20); ctx.lineTo(TX + TW, H - 20); ctx.stroke();
+
+  return new Promise((resolve, reject) => {
+    canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error("blob 변환 실패")), "image/jpeg", 0.92);
+  });
+}
+
+// ── 공유 카드 업로드 (Vercel Blob) ────────────
+async function uploadShareCard(blob: Blob): Promise<string> {
+  const formData = new FormData();
+  formData.append("image", blob, "share-card.jpg");
+  const res = await fetch("/api/share", { method: "POST", body: formData });
+  if (!res.ok) throw new Error("업로드 실패");
+  const data = await res.json();
+  return data.url;
+}
+
 interface Props {
   result: GenerateResult;
   onReset: () => void;
@@ -553,6 +756,8 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
   const [copied, setCopied] = useState(false);
   const [storySharing, setStorySharing] = useState(false);
   const [storyToast, setStoryToast] = useState<string | null>(null);
+  const [shareCardUrl, setShareCardUrl] = useState<string | null>(null);
+  const [shareUploading, setShareUploading] = useState(false);
   const [paid, setPaid] = useState(result.paid ?? false);
   const [showModal, setShowModal] = useState(false);
   const [justUnlocked, setJustUnlocked] = useState(false);
@@ -798,24 +1003,67 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
     }
   }
 
+  // 공유 카드 이미지 생성 + 업로드 (캐싱)
+  async function ensureShareCardUrl(): Promise<string | null> {
+    if (shareCardUrl) return shareCardUrl;
+    try {
+      setShareUploading(true);
+      const blob = await createShareCardBlob(imageUrl, analysis, result.name);
+      const url = await uploadShareCard(blob);
+      setShareCardUrl(url);
+      return url;
+    } catch (err) {
+      console.warn("공유 카드 생성 실패:", err);
+      return null;
+    } finally {
+      setShareUploading(false);
+    }
+  }
+
   async function handleShareKakao() {
     const jsKey = process.env.NEXT_PUBLIC_KAKAO_JS_KEY;
-    const shareText = `${result.name}님의 사주로 본 배우자\n"${analysis.characteristics.join(" · ")}"\n운명의 상대 몽타주 확인하기 →`;
-
-    // Kakao SDK 사용 가능할 때
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const Kakao = (window as any).Kakao;
+
     if (jsKey && Kakao) {
       if (!Kakao.isInitialized()) Kakao.init(jsKey);
-      Kakao.Share.sendDefault({
-        objectType: "text",
-        text: shareText,
-        link: { mobileWebUrl: "https://naenim.com", webUrl: "https://naenim.com" },
-        buttonTitle: "나도 해보기",
-      });
+
+      // 공유 카드 이미지 URL 확보 시도
+      const cardUrl = await ensureShareCardUrl();
+      const animalText = analysis.animalFace ? `${analysis.animalFace.emoji} ${analysis.animalFace.type}` : "";
+      const desc = [animalText, analysis.compatibility].filter(Boolean).join(" · ");
+
+      if (cardUrl) {
+        // Feed형 공유 (이미지 카드)
+        Kakao.Share.sendDefault({
+          objectType: "feed",
+          content: {
+            title: `${result.name}님의 운명의 상대를 찾았습니다 🔮`,
+            description: desc || analysis.characteristics.join(" · "),
+            imageUrl: cardUrl,
+            link: { mobileWebUrl: "https://naenim.com", webUrl: "https://naenim.com" },
+          },
+          buttons: [
+            {
+              title: "나도 해보기",
+              link: { mobileWebUrl: "https://naenim.com", webUrl: "https://naenim.com" },
+            },
+          ],
+        });
+      } else {
+        // 이미지 업로드 실패 시 텍스트 fallback
+        const shareText = `${result.name}님의 사주로 본 배우자\n"${analysis.characteristics.join(" · ")}"\n운명의 상대 몽타주 확인하기 →`;
+        Kakao.Share.sendDefault({
+          objectType: "text",
+          text: shareText,
+          link: { mobileWebUrl: "https://naenim.com", webUrl: "https://naenim.com" },
+          buttonTitle: "나도 해보기",
+        });
+      }
       return;
     }
     // fallback: 링크 복사
+    const shareText = `${result.name}님의 사주로 본 배우자\n"${analysis.characteristics.join(" · ")}"\n운명의 상대 몽타주 확인하기 →`;
     await copyToClipboard(`${shareText}\nhttps://naenim.com`);
   }
 
@@ -1084,6 +1332,40 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   </div>
                 </>
               )}
+            </div>
+
+            {/* ════════════════════════════════
+                공유 바 (몽타주 직후 — 바이럴 핵심)
+            ════════════════════════════════ */}
+            <div className="flex gap-2">
+              <button
+                onClick={handleShareKakao}
+                disabled={shareUploading}
+                className="flex-1 py-3 rounded-xl flex items-center justify-center gap-2 font-bold text-gray-800 text-sm active:scale-95 transition-all shadow-sm disabled:opacity-60"
+                style={{ backgroundColor: "#FEE500" }}
+              >
+                {shareUploading ? (
+                  <span className="animate-pulse">⏳ 준비 중...</span>
+                ) : (
+                  <>
+                    <svg viewBox="0 0 24 24" className="w-4 h-4 fill-current"><path d="M12 3C6.48 3 2 6.48 2 10.8c0 2.72 1.6 5.12 4.04 6.56l-1.02 3.76 4.38-2.88c.84.12 1.72.18 2.6.18 5.52 0 10-3.48 10-7.8S17.52 3 12 3z"/></svg>
+                    카톡 공유
+                  </>
+                )}
+              </button>
+              <button
+                onClick={handleShareInstagram}
+                disabled={storySharing}
+                className="flex-1 py-3 rounded-xl font-bold text-white text-sm active:scale-95 transition-all bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 disabled:opacity-50"
+              >
+                {storySharing ? "⏳" : "📸 스토리"}
+              </button>
+              <button
+                onClick={() => copyToClipboard(`내님은누구 👀\n${analysis.characteristics.join(" · ")}\n\n나도 해보기 → naenim.com\n#사주몽타주 #내님은누구`)}
+                className={`py-3 px-4 rounded-xl font-bold text-sm active:scale-95 transition-all border ${copied ? "border-green-400 text-green-400 bg-green-500/10" : "border-white/20 text-gray-400 hover:bg-white/5"}`}
+              >
+                {copied ? "✅" : "🔗"}
+              </button>
             </div>
 
             {/* ════════════════════════════════
