@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { GenerateResult, GuardianAnalysis, SelfSajuAnalysis, SajuDeepSectionWithBridge } from "@/lib/types";
 import SelfSajuSection from "./SelfSajuSection";
 import { isPaidForSaju, savePaidRecord, makeProductHash, PRICE_INDIVIDUAL, PRICE_BUNDLE } from "@/lib/paymentStorage";
@@ -272,6 +272,56 @@ function ScoreBar({ label, score, delay = 0 }: { label: string; score: number; d
   );
 }
 
+// ── 스크롤 리빌 ──────────────────────────────────────────
+
+type RevealVariant = "default" | "pop" | "climax" | "slide";
+
+function Reveal({ children, variant = "default", delay = 0, className = "" }: {
+  children: React.ReactNode;
+  variant?: RevealVariant;
+  delay?: number;
+  className?: string;
+}) {
+  const suffix = variant === "default" ? "" : `-${variant}`;
+  return (
+    <div
+      className={`scroll-hidden${suffix} ${className}`}
+      data-reveal={variant}
+      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+function useRevealObserver(containerRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const el = entry.target as HTMLElement;
+            const variant = el.dataset.reveal || "default";
+            const suffix = variant === "default" ? "" : `-${variant}`;
+            el.classList.remove(`scroll-hidden${suffix}`);
+            el.classList.add(`scroll-visible${suffix}`);
+            obs.unobserve(el);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" },
+    );
+
+    const targets = container.querySelectorAll("[data-reveal]");
+    targets.forEach((el) => obs.observe(el));
+
+    return () => obs.disconnect();
+  }, [containerRef]);
+}
+
 // ── 메인 컴포넌트 ──────────────────────────────────────────
 
 interface Props {
@@ -292,6 +342,9 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
   const [justUnlocked, setJustUnlocked] = useState(false);
   const [showStickyBtn, setShowStickyBtn] = useState(false);
   const [autoUpgrading, setAutoUpgrading] = useState(false);
+
+  const revealContainerRef = useRef<HTMLDivElement>(null);
+  useRevealObserver(revealContainerRef);
 
   const imageUrl = currentImageUrl;
 
@@ -450,11 +503,14 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
         </div>
       )}
 
-      <div className="space-y-4">
+      <div className="space-y-4" ref={revealContainerRef}>
         {/* 사주 기둥 */}
+        <Reveal>
         <SajuPillarCard sajuInfo={analysis.sajuInfo} />
+        </Reveal>
 
         {/* 귀인 유형 배지 (무료) */}
+        <Reveal variant="pop">
         <div className="bg-gray-900 rounded-2xl p-4 text-center">
           <p className="text-xs text-gray-400 mb-2">✨ 나의 귀인 유형</p>
           <div className="flex items-center justify-center gap-2">
@@ -462,8 +518,10 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
             <span className="text-white font-black text-xl">{analysis.guardianType}</span>
           </div>
         </div>
+        </Reveal>
 
         {/* 핵심 특징 태그 (무료) */}
+        <Reveal>
         <div className="flex flex-wrap gap-2 justify-center">
           {analysis.characteristics.map((c, i) => (
             <span key={i} className="px-4 py-2 bg-yellow-400 text-gray-900 rounded-full text-sm font-bold">
@@ -471,15 +529,19 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
             </span>
           ))}
         </div>
+        </Reveal>
 
         {/* 외모 힌트 (무료, 전체 공개) */}
+        <Reveal>
         <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
           <p className="text-xs text-gray-500 font-bold uppercase tracking-wider mb-2">🔍 귀인 첫인상 힌트</p>
           <p className="text-gray-300 leading-relaxed text-sm">{analysis.description}</p>
         </div>
+        </Reveal>
 
         {/* 귀인 타입 · 관계 유형 힌트 (무료) */}
         {(analysis.guardianType || analysis.relationship) && (
+          <Reveal>
           <div className="grid grid-cols-2 gap-3">
             {analysis.guardianType && (
               <div className="bg-[#111118] border border-white/8 rounded-2xl p-4 text-center">
@@ -494,6 +556,7 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
               </div>
             )}
           </div>
+          </Reveal>
         )}
 
         {/* ── 내 사주 분석 섹션 ── */}
@@ -503,6 +566,7 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
 
         {/* 잠금 오버레이 / 유료 섹션 */}
         {!paid ? (
+          <Reveal variant="climax">
           <div className="relative rounded-3xl overflow-hidden border border-white/10 shadow-lg">
             <div className="p-5 blur-sm select-none pointer-events-none bg-[#111118] space-y-3">
               <div className="bg-white/5 rounded-xl p-4 border border-white/8">
@@ -530,6 +594,7 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
               </button>
             </div>
           </div>
+          </Reveal>
         ) : (
           /* ── 결제 완료: Phase 1/2/3 구조 ── */
           <>
@@ -546,12 +611,15 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
             {(analysis as GuardianAnalysis & { selfDeepSections?: SajuDeepSectionWithBridge[] }).selfDeepSections &&
              (analysis as GuardianAnalysis & { selfDeepSections?: SajuDeepSectionWithBridge[] }).selfDeepSections!.length > 0 && (
               <>
+                <Reveal>
                 <div className="text-center py-2">
                   <p className="text-[10px] text-amber-400 font-bold uppercase tracking-widest mb-1">DEEP ANALYSIS</p>
                   <h3 className="text-lg font-black text-white">먼저, 당신의 사주를 깊이 들여다볼게요</h3>
                   <p className="text-xs text-gray-400 mt-1">귀인을 만나기 전, 나를 먼저 알아야 해요</p>
                 </div>
+                </Reveal>
 
+                <Reveal>
                 <div className="bg-[#111118] border border-white/8 rounded-3xl overflow-hidden">
                   {(analysis as GuardianAnalysis & { selfDeepSections?: SajuDeepSectionWithBridge[] }).selfDeepSections!.map((section, i) => (
                     <div key={i} className={`px-5 py-6 ${i < (analysis as GuardianAnalysis & { selfDeepSections?: SajuDeepSectionWithBridge[] }).selfDeepSections!.length - 1 ? "border-b border-white/6" : ""}`}>
@@ -571,26 +639,30 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
                     </div>
                   ))}
                 </div>
+                </Reveal>
 
                 {/* 전환 디바이더 — 귀인 몽타주 예고 */}
+                <Reveal variant="pop">
                 <div className="relative py-8 text-center">
                   <div className="absolute inset-0 flex items-center">
                     <div className="w-full border-t border-amber-500/30" />
                   </div>
                   <div className="relative">
                     <div className="inline-flex flex-col items-center gap-2 bg-[#0a0a12] px-6 py-3 rounded-2xl border border-amber-500/30">
-                      <span className="text-3xl animate-pulse">🌟</span>
+                      <span className="text-3xl animate-float">🌟</span>
                       <p className="text-sm font-black text-amber-300">귀인의 얼굴을 공개합니다</p>
                       <p className="text-[10px] text-amber-400/60">아래로 스크롤하세요</p>
                     </div>
                   </div>
                 </div>
+                </Reveal>
               </>
             )}
 
             {/* ════════════════════════════════
                 Phase 2: 귀인 몽타주 이미지 (클라이맥스)
             ════════════════════════════════ */}
+            <Reveal variant="climax">
             <div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-xl border border-white/10 bg-[#111118]">
               {!imgLoaded && !imgError && (
                 <div className="absolute inset-0 flex items-center justify-center">
@@ -634,12 +706,14 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
                 </>
               )}
             </div>
+            </Reveal>
 
             {/* ════════════════════════════════
                 Phase 3: 귀인 핵심 프로필
             ════════════════════════════════ */}
 
             {/* 귀인 프로필 카드 */}
+            <Reveal>
             <div className="bg-gradient-to-br from-amber-900 to-orange-900 rounded-3xl p-5 text-white shadow-2xl">
               <p className="text-xs text-amber-300 font-semibold mb-4 text-center uppercase tracking-widest">귀인 프로필</p>
               <div className="flex items-center justify-between gap-4">
@@ -677,9 +751,11 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
                 </div>
               )}
             </div>
+            </Reveal>
 
             {/* 귀인 첫 카카오톡 메시지 */}
             {analysis.kakaoFirstMessage && (
+              <Reveal>
               <div className="bg-[#FEE500] rounded-2xl p-5 border border-yellow-300">
                 <p className="text-xs text-yellow-700 font-medium mb-3">💬 귀인이 처음 보낼 메시지</p>
                 <div className="flex justify-start">
@@ -688,18 +764,22 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
                   </div>
                 </div>
               </div>
+              </Reveal>
             )}
 
             {/* 전생 인연 */}
             {analysis.pastLifeConnection && (
+              <Reveal>
               <div className="bg-gradient-to-br from-slate-800 to-slate-900 rounded-2xl p-5 text-white">
                 <p className="text-xs text-slate-300 font-medium mb-2">🌙 전생 인연 이야기</p>
                 <p className="text-sm text-slate-200 leading-relaxed">{analysis.pastLifeConnection}</p>
               </div>
+              </Reveal>
             )}
 
             {/* 월별 귀인운 차트 */}
             {analysis.monthlyLuck?.length === 12 && (
+              <Reveal>
               <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
                 <p className="text-xs text-amber-400 font-medium mb-4">📊 월별 귀인운</p>
                 <div className="flex items-end gap-1 h-24">
@@ -714,9 +794,11 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
                   ))}
                 </div>
               </div>
+              </Reveal>
             )}
 
-            {/* 이미지 다운로드 */}
+            {/* 이미지 다운로드 + 공유 버튼 */}
+            <Reveal variant="slide" delay={300}>
             <button
               onClick={handleDownload}
               disabled={downloading}
@@ -727,8 +809,10 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
               ) : "💾"}
               {downloading ? "저장 중..." : "귀인 이미지 저장하기"}
             </button>
+            </Reveal>
 
             {/* 공유 버튼 */}
+            <Reveal variant="slide" delay={500}>
             <div className="grid grid-cols-2 gap-2">
               <button
                 onClick={handleShareKakao}
@@ -747,16 +831,19 @@ export default function GuardianResultCard({ result, onReset, onPaid }: Props) {
                 {copied ? "✅ 복사됨!" : "🔗 링크 복사"}
               </button>
             </div>
+            </Reveal>
           </>
         )}
 
         {/* 다시 해보기 */}
+        <Reveal variant="slide">
         <button
           onClick={onReset}
           className="w-full py-3.5 rounded-2xl bg-white/5 border border-white/10 text-gray-400 font-semibold text-sm hover:bg-white/8 active:scale-95 transition-all"
         >
           🔄 다시 분석하기
         </button>
+        </Reveal>
       </div>
     </>
   );

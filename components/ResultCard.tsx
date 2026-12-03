@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { useSession } from "next-auth/react";
 import type { GenerateResult, SajuAnalysis, SelfSajuAnalysis } from "@/lib/types";
 import SelfSajuSection from "./SelfSajuSection";
@@ -743,11 +743,62 @@ function PayModal({ onClose, onPay }: { onClose: () => void; onPay: (type: "indi
   );
 }
 
+// ── 스크롤 리빌 시스템 ──────────────────────────────────────
+type RevealVariant = "default" | "pop" | "climax" | "slide";
+
+function Reveal({ children, variant = "default", delay = 0, className = "" }: {
+  children: React.ReactNode;
+  variant?: RevealVariant;
+  delay?: number;
+  className?: string;
+}) {
+  const suffix = variant === "default" ? "" : `-${variant}`;
+  return (
+    <div
+      className={`scroll-hidden${suffix} ${className}`}
+      data-reveal={variant}
+      style={delay ? { transitionDelay: `${delay}ms` } : undefined}
+    >
+      {children}
+    </div>
+  );
+}
+
+function useRevealObserver(containerRef: React.RefObject<HTMLDivElement | null>) {
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const obs = new IntersectionObserver(
+      (entries) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            const el = entry.target as HTMLElement;
+            const variant = el.dataset.reveal || "default";
+            const suffix = variant === "default" ? "" : `-${variant}`;
+            el.classList.remove(`scroll-hidden${suffix}`);
+            el.classList.add(`scroll-visible${suffix}`);
+            obs.unobserve(el);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: "0px 0px -30px 0px" },
+    );
+
+    const targets = container.querySelectorAll("[data-reveal]");
+    targets.forEach((el) => obs.observe(el));
+
+    return () => obs.disconnect();
+  }, [containerRef]);
+}
+
 // ── 메인 컴포넌트 ──────────────────────────────────────────
 
 export default function ResultCard({ result, onReset, onPaid }: Props) {
   const analysis = result.analysis as SajuAnalysis;
   const { data: session } = useSession();
+  const revealContainerRef = useRef<HTMLDivElement>(null);
+  useRevealObserver(revealContainerRef);
   const [currentImageUrl, setCurrentImageUrl] = useState(result.imageUrl);
   const [imgLoaded, setImgLoaded] = useState(false);
   const [imgError, setImgError] = useState(false);
@@ -1243,34 +1294,42 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
         </div>
       )}
 
-      <div className="space-y-4">
-        {/* ── 사주 기둥 (레퍼런스 스타일) ── */}
-        <SajuPillarCard sajuInfo={analysis.sajuInfo} />
+      <div className="space-y-4" ref={revealContainerRef}>
+        {/* ── Act 1: 사주 기둥 ── */}
+        <Reveal>
+          <SajuPillarCard sajuInfo={analysis.sajuInfo} />
+        </Reveal>
 
         {/* ── 궁합 한마디 ── */}
         {analysis.compatibility && (
-          <div className="bg-gray-900 rounded-2xl p-4 text-center">
-            <p className="text-white font-semibold text-sm">💫 {analysis.compatibility}</p>
-          </div>
+          <Reveal delay={150}>
+            <div className="bg-gray-900 rounded-2xl p-4 text-center">
+              <p className="text-white font-semibold text-sm">💫 {analysis.compatibility}</p>
+            </div>
+          </Reveal>
         )}
 
-        {/* ── 핵심 키워드 (무료 힌트) ── */}
-        <div className="flex flex-wrap gap-2 justify-center">
-          {analysis.characteristics.map((c, i) => (
-            <span key={i} className="px-4 py-2 bg-yellow-400 text-gray-900 rounded-full text-sm font-bold">
-              {c}
-            </span>
-          ))}
-        </div>
+        {/* ── Act 2: 핵심 키워드 ── */}
+        <Reveal>
+          <div className="flex flex-wrap gap-2 justify-center">
+            {analysis.characteristics.map((c, i) => (
+              <span key={i} className="px-4 py-2 bg-yellow-400 text-gray-900 rounded-full text-sm font-bold">
+                {c}
+              </span>
+            ))}
+          </div>
+        </Reveal>
 
-        {/* ── 외모 특징 텍스트 (무료 힌트) ── */}
-        <InfoSection icon="✨" label="외모 힌트" title={analysis.descTitle}>
-          <p className="text-gray-300 leading-relaxed text-sm">{analysis.description}</p>
-        </InfoSection>
+        {/* ── 외모 특징 텍스트 ── */}
+        <Reveal>
+          <InfoSection icon="✨" label="외모 힌트" title={analysis.descTitle}>
+            <p className="text-gray-300 leading-relaxed text-sm">{analysis.description}</p>
+          </InfoSection>
+        </Reveal>
 
-        {/* ── 동물상 (무료 바이럴 콘텐츠) ── */}
+        {/* ── 동물상 (바이럴) ── */}
         {analysis.animalFace && (
-          <div className="bg-gradient-to-br from-amber-900/30 to-orange-900/20 border border-amber-500/25 rounded-2xl p-5 text-center relative overflow-hidden">
+          <Reveal variant="pop"><div className="bg-gradient-to-br from-amber-900/30 to-orange-900/20 border border-amber-500/25 rounded-2xl p-5 text-center relative overflow-hidden">
             <div className="absolute inset-0 opacity-5 pointer-events-none select-none">
               {["🐾","✨","🐾","✨","🐾","✨","🐾","✨"].map((s, i) => (
                 <span key={i} className="absolute text-2xl" style={{ top: `${8 + (i * 11) % 80}%`, left: `${4 + (i * 13) % 92}%` }}>{s}</span>
@@ -1280,12 +1339,12 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
             <div className="text-6xl my-3 relative">{analysis.animalFace.emoji}</div>
             <h3 className="text-2xl font-black text-white mb-2 relative">{analysis.animalFace.type}</h3>
             <p className="text-sm text-amber-100/80 leading-relaxed relative">{analysis.animalFace.desc}</p>
-          </div>
+          </div></Reveal>
         )}
 
-        {/* ── 닮은꼴 연예인 (무료 바이럴 콘텐츠) ── */}
+        {/* ── 닮은꼴 연예인 ── */}
         {analysis.celebrityLookalikes && analysis.celebrityLookalikes.length > 0 && (
-          <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
+          <Reveal><div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
             <p className="text-[10px] text-violet-400 font-bold uppercase tracking-widest mb-3">🌟 닮은꼴 연예인</p>
             <div className="space-y-3">
               {analysis.celebrityLookalikes.map((cel, i) => (
@@ -1303,12 +1362,12 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                 </div>
               ))}
             </div>
-          </div>
+          </div></Reveal>
         )}
 
-        {/* ── MBTI · 직업군 힌트 (무료) ── */}
+        {/* ── MBTI · 직업군 힌트 ── */}
         {(analysis.mbti || analysis.job) && (
-          <div className="grid grid-cols-2 gap-3">
+          <Reveal><div className="grid grid-cols-2 gap-3">
             {analysis.mbti && (
               <div className="bg-[#111118] border border-white/8 rounded-2xl p-4 text-center">
                 <p className="text-[10px] text-gray-500 font-bold uppercase tracking-wider mb-1.5">🧠 MBTI</p>
@@ -1323,12 +1382,14 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                 <p className="text-[10px] text-gray-500 mt-1">종사 분야</p>
               </div>
             )}
-          </div>
+          </div></Reveal>
         )}
 
         {/* ── 내 사주 분석 섹션 ── */}
         {result.selfSaju && (
-          <SelfSajuSection selfSaju={result.selfSaju} name={result.name} isPaid={paid} />
+          <Reveal>
+            <SelfSajuSection selfSaju={result.selfSaju} name={result.name} isPaid={paid} />
+          </Reveal>
         )}
 
         {/* ════════════════════════════════
@@ -1351,13 +1412,15 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
             ════════════════════════════════ */}
             {analysis.selfDeepSections && analysis.selfDeepSections.length > 0 && (
               <>
-                <div className="text-center py-2">
-                  <p className="text-[10px] text-violet-400 font-bold uppercase tracking-widest mb-1">DEEP ANALYSIS</p>
-                  <h3 className="text-lg font-black text-white">먼저, 당신의 사주를 깊이 들여다볼게요</h3>
-                  <p className="text-xs text-gray-400 mt-1">배우자를 만나기 전, 나를 먼저 알아야 해요</p>
-                </div>
+                <Reveal>
+                  <div className="text-center py-2">
+                    <p className="text-[10px] text-violet-400 font-bold uppercase tracking-widest mb-1">DEEP ANALYSIS</p>
+                    <h3 className="text-lg font-black text-white">먼저, 당신의 사주를 깊이 들여다볼게요</h3>
+                    <p className="text-xs text-gray-400 mt-1">배우자를 만나기 전, 나를 먼저 알아야 해요</p>
+                  </div>
+                </Reveal>
 
-                <div className="bg-[#111118] border border-white/8 rounded-3xl overflow-hidden">
+                <Reveal><div className="bg-[#111118] border border-white/8 rounded-3xl overflow-hidden">
                   {analysis.selfDeepSections.map((section, i) => (
                     <div key={i} className={`px-5 py-6 ${i < analysis.selfDeepSections!.length - 1 ? "border-b border-white/6" : ""}`}>
                       {/* 카테고리 태그 */}
@@ -1381,28 +1444,30 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                       </div>
                     </div>
                   ))}
-                </div>
+                </div></Reveal>
 
-                {/* 전환 디바이더 — 몽타주 예고 */}
-                <div className="relative py-8 text-center">
-                  <div className="absolute inset-0 flex items-center">
-                    <div className="w-full border-t border-amber-500/30" />
-                  </div>
-                  <div className="relative">
-                    <div className="inline-flex flex-col items-center gap-2 bg-[#0a0a12] px-6 py-3 rounded-2xl border border-amber-500/30">
-                      <span className="text-3xl animate-pulse">🔮</span>
-                      <p className="text-sm font-black text-amber-300">운명의 상대를 공개합니다</p>
-                      <p className="text-[10px] text-amber-400/60">아래로 스크롤하세요</p>
+                {/* Act 4: 전환 디바이더 — 몽타주 예고 */}
+                <Reveal variant="pop">
+                  <div className="relative py-8 text-center">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-amber-500/30" />
+                    </div>
+                    <div className="relative">
+                      <div className="inline-flex flex-col items-center gap-2 bg-[#0a0a12] px-6 py-3 rounded-2xl border border-amber-500/30">
+                        <span className="text-3xl animate-float">🔮</span>
+                        <p className="text-sm font-black text-amber-300">운명의 상대를 공개합니다</p>
+                        <p className="text-[10px] text-amber-400/60">아래로 스크롤하세요</p>
+                      </div>
                     </div>
                   </div>
-                </div>
+                </Reveal>
               </>
             )}
 
             {/* ════════════════════════════════
-                Phase 2: 몽타주 이미지 (클라이맥스)
+                Act 5: 몽타주 이미지 (클라이맥스)
             ════════════════════════════════ */}
-            <div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-xl border border-white/10 bg-[#111118]">
+            <Reveal variant="climax"><div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-xl border border-white/10 bg-[#111118]">
               {!imgLoaded && !imgError && (
                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-2">
                   <div className="w-10 h-10 rounded-full border-4 border-amber-200 border-t-amber-500 animate-spin" />
@@ -1473,12 +1538,12 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   </div>
                 </>
               )}
-            </div>
+            </div></Reveal>
 
             {/* ════════════════════════════════
                 스타일 선택 탭 (첫 만남/데이트/프로포즈)
             ════════════════════════════════ */}
-            <div className="grid grid-cols-3 gap-2">
+            <Reveal variant="slide" delay={300}><div className="grid grid-cols-3 gap-2">
               {STYLES.map(({ key, icon, label }) => {
                 const isActive = activeStyle === key;
                 const isPaidStyle = key === "firstMeet" || isStylePaid(sajuHash, key);
@@ -1513,12 +1578,12 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   </button>
                 );
               })}
-            </div>
+            </div></Reveal>
 
             {/* ════════════════════════════════
                 공유 바 (몽타주 직후 — 바이럴 핵심)
             ════════════════════════════════ */}
-            <div className="flex gap-2">
+            <Reveal variant="slide" delay={500}><div className="flex gap-2">
               <button
                 onClick={handleShareKakao}
                 disabled={shareUploading}
@@ -1547,14 +1612,14 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
               >
                 {copied ? "✅" : "🔗"}
               </button>
-            </div>
+            </div></Reveal>
 
             {/* ════════════════════════════════
-                Phase 3: 배우자 핵심 프로필
+                Act 6: 배우자 핵심 프로필
             ════════════════════════════════ */}
 
             {/* 배우자 프로필 카드 */}
-            <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
+            <Reveal><div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
               <p className="text-xs text-amber-500 font-medium mb-3">💌 배우자 프로필</p>
               <div className="grid grid-cols-2 gap-2 text-sm">
                 {[
@@ -1576,21 +1641,21 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   <span className="text-xs font-semibold text-gray-200">{analysis.bodySpec.vibe}</span>
                 </div>
               )}
-            </div>
+            </div></Reveal>
 
             {/* 케미 타입 배지 */}
             {analysis.chemistryType && (
-              <div className="bg-gradient-to-r from-rose-500 to-pink-500 rounded-2xl p-5 text-white text-center shadow-lg">
+              <Reveal variant="pop"><div className="bg-gradient-to-r from-rose-500 to-pink-500 rounded-2xl p-5 text-white text-center shadow-lg">
                 <p className="text-xs text-rose-200 font-medium mb-1">💑 우리의 케미 타입</p>
                 <div className="text-5xl my-3">{analysis.chemistryType.emoji}</div>
                 <h3 className="text-xl font-black mb-2">{analysis.chemistryType.name}</h3>
                 <p className="text-sm text-rose-100 leading-relaxed">{analysis.chemistryType.desc}</p>
-              </div>
+              </div></Reveal>
             )}
 
             {/* 이름 첫 글자 힌트 */}
             {analysis.nameHint && (
-              <div className="bg-gradient-to-br from-indigo-900 to-purple-900 rounded-2xl p-5 text-center relative overflow-hidden">
+              <Reveal><div className="bg-gradient-to-br from-indigo-900 to-purple-900 rounded-2xl p-5 text-center relative overflow-hidden">
                 <div className="absolute inset-0 opacity-10">
                   {["✦","✧","✦","✧","✦","✧","✦","✧"].map((s, i) => (
                     <span key={i} className="absolute text-white text-xl" style={{ top: `${10 + (i * 11) % 80}%`, left: `${5 + (i * 13) % 90}%` }}>{s}</span>
@@ -1598,12 +1663,12 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                 </div>
                 <p className="text-xs text-indigo-300 font-medium mb-2 relative">✨ 이름 힌트</p>
                 <p className="text-lg font-bold text-white leading-relaxed relative">{analysis.nameHint}</p>
-              </div>
+              </div></Reveal>
             )}
 
             {/* 카카오톡 첫 메시지 */}
             {analysis.kakaoFirstMessage && (
-              <div className="bg-[#FEE500] rounded-2xl p-5 border border-yellow-300">
+              <Reveal><div className="bg-[#FEE500] rounded-2xl p-5 border border-yellow-300">
                 <p className="text-xs text-yellow-700 font-medium mb-3">💬 배우자가 처음 보낼 카카오톡</p>
                 <div className="flex items-end gap-3">
                   <div className="w-10 h-10 rounded-full bg-yellow-400 flex items-center justify-center text-xl shrink-0">
@@ -1615,23 +1680,23 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   </div>
                 </div>
                 <p className="text-[10px] text-yellow-700 mt-3 text-center opacity-70">* 사주 기반 추정 메시지입니다</p>
-              </div>
+              </div></Reveal>
             )}
 
             {/* 첫 만남 시나리오 */}
             {analysis.firstMeet && (
-              <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
+              <Reveal><div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
                 <p className="text-xs text-pink-400 font-medium mb-1">🌸 첫 만남</p>
                 {analysis.firstMeetTitle && (
                   <h4 className="text-base font-bold text-pink-300 mb-3">{analysis.firstMeetTitle}</h4>
                 )}
                 <p className="text-gray-300 leading-relaxed text-sm">{analysis.firstMeet}</p>
-              </div>
+              </div></Reveal>
             )}
 
             {/* 연애·결혼 타임라인 */}
             {analysis.timeline && (
-              <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
+              <Reveal><div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
                 <p className="text-xs text-amber-400 font-medium mb-4">💒 연애·결혼 타임라인</p>
                 <div className="relative">
                   <div className="absolute left-4 top-0 bottom-0 w-0.5 bg-amber-400/30" />
@@ -1652,12 +1717,12 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                     </div>
                   ))}
                 </div>
-              </div>
+              </div></Reveal>
             )}
 
             {/* 월별 인연운 차트 */}
             {analysis.monthlyChance && analysis.monthlyChance.length === 12 && (
-              <div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
+              <Reveal><div className="bg-[#111118] border border-white/8 rounded-2xl p-5">
                 <p className="text-xs text-amber-400 font-medium mb-1">📅 월별 인연운</p>
                 <h4 className="text-sm font-bold text-amber-300 mb-4">
                   {(() => {
@@ -1684,21 +1749,25 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                     );
                   })}
                 </div>
-              </div>
+              </div></Reveal>
             )}
 
-            <p className="text-xs text-center text-gray-400">
-              * 이 결과는 오락 목적으로만 제공되며, 실제 미래를 예언하지 않습니다.
-            </p>
+            <Reveal>
+              <p className="text-xs text-center text-gray-400">
+                * 이 결과는 오락 목적으로만 제공되며, 실제 미래를 예언하지 않습니다.
+              </p>
+            </Reveal>
 
-            {/* 저장 & 공유 */}
-            <button
-              onClick={handleDownload}
-              disabled={!imgLoaded || downloading}
-              className={`w-full py-3 rounded-xl border border-amber-500/40 text-amber-400 font-semibold text-sm transition-all ${!imgLoaded || downloading ? "opacity-40 cursor-not-allowed" : "hover:bg-amber-500/10 active:scale-95"}`}
-            >
-              {downloading ? "⏳ 저장 중..." : "💾 이미지 저장"}
-            </button>
+            {/* Act 7: 저장 & 공유 */}
+            <Reveal variant="slide">
+              <button
+                onClick={handleDownload}
+                disabled={!imgLoaded || downloading}
+                className={`w-full py-3 rounded-xl border border-amber-500/40 text-amber-400 font-semibold text-sm transition-all ${!imgLoaded || downloading ? "opacity-40 cursor-not-allowed" : "hover:bg-amber-500/10 active:scale-95"}`}
+              >
+                {downloading ? "⏳ 저장 중..." : "💾 이미지 저장"}
+              </button>
+            </Reveal>
 
             {/* 스토리 공유 토스트 */}
             {storyToast && (
@@ -1708,43 +1777,47 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
             )}
 
             {/* 카카오 공유 */}
-            <button
-              onClick={handleShareKakao}
-              className="w-full py-3 rounded-xl flex items-center justify-center gap-2 font-bold text-gray-800 text-sm active:scale-95 transition-all shadow-sm"
-              style={{ backgroundColor: "#FEE500" }}
-            >
-              <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current"><path d="M12 3C6.48 3 2 6.48 2 10.8c0 2.72 1.6 5.12 4.04 6.56l-1.02 3.76 4.38-2.88c.84.12 1.72.18 2.6.18 5.52 0 10-3.48 10-7.8S17.52 3 12 3z"/></svg>
-              카카오톡으로 공유하기
-            </button>
+            <Reveal variant="slide" delay={100}>
+              <button
+                onClick={handleShareKakao}
+                className="w-full py-3 rounded-xl flex items-center justify-center gap-2 font-bold text-gray-800 text-sm active:scale-95 transition-all shadow-sm"
+                style={{ backgroundColor: "#FEE500" }}
+              >
+                <svg viewBox="0 0 24 24" className="w-5 h-5 fill-current"><path d="M12 3C6.48 3 2 6.48 2 10.8c0 2.72 1.6 5.12 4.04 6.56l-1.02 3.76 4.38-2.88c.84.12 1.72.18 2.6.18 5.52 0 10-3.48 10-7.8S17.52 3 12 3z"/></svg>
+                카카오톡으로 공유하기
+              </button>
+            </Reveal>
 
-            <div className="grid grid-cols-3 gap-2">
-              <button onClick={handleShare} className="py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition-all text-sm active:scale-95">
-                🔗 공유
-              </button>
-              <button
-                onClick={handleShareInstagram}
-                disabled={storySharing}
-                className={`py-3 rounded-xl border-2 font-semibold transition-all text-sm active:scale-95 ${
-                  storySharing
-                    ? "border-pink-200 text-pink-300 cursor-not-allowed"
-                    : "border-pink-400 text-white bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 hover:opacity-90"
-                }`}
-              >
-                {storySharing ? "⏳" : "📸 스토리"}
-              </button>
-              <button
-                onClick={() => copyToClipboard(`내님은누구 👀\n${analysis.characteristics.join(" · ")}\n\n나도 해보기 → naenim.com\n#사주몽타주 #내님은누구 #운명의상대`)}
-                className={`py-3 rounded-xl border-2 font-semibold transition-all text-sm active:scale-95 ${copied ? "border-green-400 text-green-700 bg-green-50" : "border-gray-300 text-gray-600 hover:bg-gray-50"}`}
-              >
-                {copied ? "✅ 복사됨" : "🔗 복사"}
-              </button>
-            </div>
+            <Reveal variant="slide" delay={200}>
+              <div className="grid grid-cols-3 gap-2">
+                <button onClick={handleShare} className="py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold hover:bg-gray-50 transition-all text-sm active:scale-95">
+                  🔗 공유
+                </button>
+                <button
+                  onClick={handleShareInstagram}
+                  disabled={storySharing}
+                  className={`py-3 rounded-xl border-2 font-semibold transition-all text-sm active:scale-95 ${
+                    storySharing
+                      ? "border-pink-200 text-pink-300 cursor-not-allowed"
+                      : "border-pink-400 text-white bg-gradient-to-br from-purple-500 via-pink-500 to-orange-400 hover:opacity-90"
+                  }`}
+                >
+                  {storySharing ? "⏳" : "📸 스토리"}
+                </button>
+                <button
+                  onClick={() => copyToClipboard(`내님은누구 👀\n${analysis.characteristics.join(" · ")}\n\n나도 해보기 → naenim.com\n#사주몽타주 #내님은누구 #운명의상대`)}
+                  className={`py-3 rounded-xl border-2 font-semibold transition-all text-sm active:scale-95 ${copied ? "border-green-400 text-green-700 bg-green-50" : "border-gray-300 text-gray-600 hover:bg-gray-50"}`}
+                >
+                  {copied ? "✅ 복사됨" : "🔗 복사"}
+                </button>
+              </div>
+            </Reveal>
           </>
         ) : (
           /* ── 비결제: 실루엣 선공개 + 결제 유도 ── */
           <>
             {/* 흑백 실루엣 이미지 잠금 카드 */}
-            <div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-xl border border-white/10 bg-[#111118]">
+            <Reveal variant="climax"><div className="relative w-full aspect-square rounded-2xl overflow-hidden shadow-xl border border-white/10 bg-[#111118]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src={imageUrl}
@@ -1771,10 +1844,10 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   ✨ 1,900원으로 공개
                 </button>
               </div>
-            </div>
+            </div></Reveal>
 
             {/* 잠긴 콘텐츠 티저 */}
-            <div className="space-y-2">
+            <Reveal><div className="space-y-2">
               <p className="text-xs font-semibold text-amber-500 text-center uppercase tracking-wider">결제 후 공개되는 내용 미리보기</p>
               {[
                 { icon: "💬", label: "배우자가 처음 보낼 카카오톡", blur: "안녕하세요 혹시 저 기억하세요? 오늘 ..." },
@@ -1796,10 +1869,10 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   <p className="text-sm text-gray-400 blur-sm select-none">{item.blur}</p>
                 </div>
               ))}
-            </div>
+            </div></Reveal>
 
             {/* 결제 CTA */}
-            <div className="bg-[#111118] border-2 border-amber-500/30 rounded-3xl p-6 text-center relative overflow-hidden">
+            <Reveal variant="pop"><div className="bg-[#111118] border-2 border-amber-500/30 rounded-3xl p-6 text-center relative overflow-hidden">
               <div className="absolute inset-0 bg-gradient-to-br from-amber-900/20 via-transparent to-rose-900/10 pointer-events-none" />
               <div className="relative">
                 <div className="text-4xl mb-2">🔮</div>
@@ -1817,7 +1890,7 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                 </button>
                 <p className="text-xs text-gray-500 mt-3">커피 한 잔 값 · 단 한 번만 결제</p>
               </div>
-            </div>
+            </div></Reveal>
 
             <p className="text-xs text-center text-gray-400">
               * 이 결과는 오락 목적으로만 제공되며, 실제 미래를 예언하지 않습니다.
@@ -1825,12 +1898,14 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
           </>
         )}
 
-        <button
-          onClick={onReset}
-          className="w-full py-3 rounded-xl bg-gray-900 text-white font-bold active:scale-95 transition-all"
-        >
-          🔄 다시 해보기
-        </button>
+        <Reveal variant="slide">
+          <button
+            onClick={onReset}
+            className="w-full py-3 rounded-xl bg-gray-900 text-white font-bold active:scale-95 transition-all"
+          >
+            🔄 다시 해보기
+          </button>
+        </Reveal>
       </div>
     </>
   );
