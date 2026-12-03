@@ -4,9 +4,102 @@ import { isKeyPlaceholder } from "@/lib/demo";
 import { getSajuSeed } from "@/lib/prompts";
 import type { SajuInfo } from "@/lib/types";
 
-// ── GPT Image 2.6 최적화 프롬프트 (자연어 서술형) ──────────────────
-// GPT Image 모델은 SD/FLUX와 달리 자연어 설명이 더 효과적
-const MOOD_STYLES = [
+// ── 이미지 스타일 타입 ──────────────────────────────────────
+export type ImageStyle = "firstMeet" | "date" | "propose";
+
+// ── 스타일별 프롬프트 소재 ──────────────────────────────────
+interface StylePreset {
+  lighting: string;
+  bg: string;
+  pose: string;
+  expression: string;
+  outfitFemale: string;
+  outfitMale: string;
+}
+
+const STYLE_PRESETS: Record<ImageStyle, StylePreset[]> = {
+  firstMeet: [
+    {
+      lighting: "soft natural daylight filtering through a cafe window",
+      bg: "a cozy modern cafe with warm wood tones, slightly blurred",
+      pose: "sitting at a cafe table, turning slightly toward the camera, head and shoulders visible",
+      expression: "a natural, slightly curious look with gentle eye contact, as if noticing someone for the first time",
+      outfitFemale: "wearing a clean casual knit sweater in soft beige",
+      outfitMale: "wearing a neat button-up shirt with rolled sleeves",
+    },
+    {
+      lighting: "gentle morning light creating soft shadows on the face",
+      bg: "a quiet bookstore or library aisle, softly blurred shelves",
+      pose: "looking directly at the camera with a slight natural head tilt, chest-up framing",
+      expression: "a calm, approachable look with slightly parted lips and warm curious eyes",
+      outfitFemale: "wearing a simple white blouse with minimal accessories",
+      outfitMale: "wearing a casual crewneck sweater in navy",
+    },
+    {
+      lighting: "soft diffused daylight from a large window",
+      bg: "a bright, airy indoor space with cream-colored walls",
+      pose: "facing the camera at a gentle three-quarter angle, head and shoulders visible",
+      expression: "a natural, relaxed expression with a hint of a smile",
+      outfitFemale: "wearing a light cardigan over a simple top",
+      outfitMale: "wearing a clean polo shirt in muted tones",
+    },
+  ],
+  date: [
+    {
+      lighting: "warm golden hour sunlight creating a romantic glow on the skin",
+      bg: "an outdoor park with tree-lined path, soft golden bokeh",
+      pose: "walking outdoors, turning back toward the camera with a joyful expression, upper body framing",
+      expression: "a bright, genuine smile that reaches the eyes, radiating warmth and happiness",
+      outfitFemale: "wearing a stylish floral dress with a light jacket",
+      outfitMale: "wearing a smart casual jacket over a clean white tee",
+    },
+    {
+      lighting: "late afternoon sun casting warm orange light from the side",
+      bg: "a charming outdoor cafe terrace with string lights, beautifully blurred",
+      pose: "leaning slightly forward with chin resting on hand, close-up framing",
+      expression: "a playful, flirtatious smile with sparkling eyes full of affection",
+      outfitFemale: "wearing a colorful blouse with delicate earrings",
+      outfitMale: "wearing a linen shirt with the top button open",
+    },
+    {
+      lighting: "golden sunset light wrapping around the face",
+      bg: "a riverside walkway or bridge with warm-toned city view, blurred",
+      pose: "standing with a relaxed posture, looking into the camera with a tilt, bust-length",
+      expression: "a warm, contented smile as if enjoying a perfect moment together",
+      outfitFemale: "wearing a pretty sundress in pastel tones",
+      outfitMale: "wearing a fitted henley shirt in warm earth tones",
+    },
+  ],
+  propose: [
+    {
+      lighting: "elegant warm ambient lighting with soft candlelight reflections",
+      bg: "a fine dining restaurant with dim warm lighting, beautifully blurred",
+      pose: "facing the camera with a composed, emotional gaze, close-up portrait framing",
+      expression: "deep, sincere eyes with a touched smile, as if about to say something life-changing",
+      outfitFemale: "wearing an elegant black dress with subtle pearl jewelry",
+      outfitMale: "wearing a tailored dark navy suit with a clean white shirt",
+    },
+    {
+      lighting: "soft warm light from city lights and candles creating a dreamy glow",
+      bg: "a rooftop terrace with a stunning city night view, sparkling bokeh",
+      pose: "gazing straight into the lens with deep intensity, shoulders and face visible",
+      expression: "a deeply moved, emotional expression with glistening eyes and a gentle loving smile",
+      outfitFemale: "wearing a sophisticated wine-colored dress with delicate gold accessories",
+      outfitMale: "wearing a classic charcoal suit with a burgundy tie",
+    },
+    {
+      lighting: "intimate warm glow from decorative lights and soft ambient sources",
+      bg: "a beautifully decorated garden at twilight with fairy lights, softly blurred",
+      pose: "looking at the camera with a slight downward gaze, then meeting the eyes, intimate framing",
+      expression: "a quiet, profound look of love and certainty, eyes full of commitment",
+      outfitFemale: "wearing an ivory silk blouse with a statement necklace",
+      outfitMale: "wearing a sharp black suit with a pocket square",
+    },
+  ],
+};
+
+// ── 기존 호환용 (스타일 미지정 시 사용) ──────────────────────
+const LEGACY_MOOD_STYLES = [
   { lighting: "soft natural window light filtering through sheer curtains", bg: "a clean, airy room with warm cream walls" },
   { lighting: "warm golden hour sunlight gently touching the face", bg: "a blurred outdoor scene with soft bokeh" },
   { lighting: "professional studio lighting with a soft beauty dish", bg: "a smooth neutral gray gradient" },
@@ -15,14 +108,14 @@ const MOOD_STYLES = [
   { lighting: "clean bright daylight", bg: "a simple beige studio background" },
 ];
 
-const POSE_STYLES = [
+const LEGACY_POSE_STYLES = [
   "looking directly at the camera with a slight natural head tilt, chest-up framing",
   "facing the camera at a gentle three-quarter angle, head and shoulders visible",
   "gazing straight into the lens with a calm, confident expression, close-up framing",
   "slightly tilting the chin down while maintaining warm eye contact, bust-length portrait",
 ];
 
-const EXPRESSION_STYLES = [
+const LEGACY_EXPRESSION_STYLES = [
   "a natural, relaxed expression with slightly parted lips and calm, confident eyes",
   "a warm, genuine smile that reaches the eyes, friendly and approachable",
   "a composed, serene look with a subtle closed-mouth smile and thoughtful gaze",
@@ -30,16 +123,11 @@ const EXPRESSION_STYLES = [
 ];
 
 /**
- * GPT Image 2.6 최적화 프롬프트 빌더.
- * - 자연어 서술형 (comma-separated tags 대신 문장형)
- * - 카메라 스펙 제거 (GPT Image는 technical specs 무시)
- * - 핵심 외모 묘사 + 분위기에 집중
+ * GPT Image 최적화 프롬프트 빌더 (스타일 대응).
+ * style이 있으면 스타일별 프리셋 사용, 없으면 기존 레거시 로직.
  */
-function buildGPTImagePrompt(spouseGender: string, analysisPrompt: string, seed: number): string {
+function buildGPTImagePrompt(spouseGender: string, analysisPrompt: string, seed: number, style?: ImageStyle): string {
   const isFemale = spouseGender === "woman";
-  const mood = MOOD_STYLES[seed % MOOD_STYLES.length];
-  const pose = POSE_STYLES[(seed >> 1) % POSE_STYLES.length];
-  const expression = EXPRESSION_STYLES[(seed >> 2) % EXPRESSION_STYLES.length];
 
   const subject = isFemale
     ? "A photorealistic portrait of a young Korean woman"
@@ -48,6 +136,25 @@ function buildGPTImagePrompt(spouseGender: string, analysisPrompt: string, seed:
   const skinNote = isFemale
     ? "Natural, healthy Korean skin with minimal makeup — visible pores and subtle skin texture for realism."
     : "Natural, healthy skin with realistic texture — slight stubble or clean-shaven, visible pores.";
+
+  if (style && STYLE_PRESETS[style]) {
+    const presets = STYLE_PRESETS[style];
+    const preset = presets[seed % presets.length];
+    const outfit = isFemale ? preset.outfitFemale : preset.outfitMale;
+
+    return `${subject}, ${preset.pose}. ${preset.expression}. ${outfit}.
+
+Face details: ${analysisPrompt}
+
+${skinNote} Sharp, detailed eyes with natural iris texture and clear catchlight reflections.
+
+The person is lit by ${preset.lighting}, set against ${preset.bg}. The image should look like a high-end portrait photograph — photorealistic, not illustrated or rendered. Shallow depth of field with the face in perfect focus.`;
+  }
+
+  // 기존 레거시 (스타일 미지정)
+  const mood = LEGACY_MOOD_STYLES[seed % LEGACY_MOOD_STYLES.length];
+  const pose = LEGACY_POSE_STYLES[(seed >> 1) % LEGACY_POSE_STYLES.length];
+  const expression = LEGACY_EXPRESSION_STYLES[(seed >> 2) % LEGACY_EXPRESSION_STYLES.length];
 
   return `${subject}, ${pose}. ${expression}.
 
@@ -59,17 +166,38 @@ The person is lit by ${mood.lighting}, set against ${mood.bg}. The image should 
 }
 
 /**
- * Pollinations/FLUX용 프롬프트 (keyword-heavy 태그 형식)
+ * Pollinations/FLUX용 프롬프트 (스타일 대응)
  */
-function buildFluxPrompt(spouseGender: string, analysisPrompt: string, seed: number): string {
+function buildFluxPrompt(spouseGender: string, analysisPrompt: string, seed: number, style?: ImageStyle): string {
   const isFemale = spouseGender === "woman";
-  const mood = MOOD_STYLES[seed % MOOD_STYLES.length];
-  const pose = POSE_STYLES[(seed >> 1) % POSE_STYLES.length];
-  const expression = EXPRESSION_STYLES[(seed >> 2) % EXPRESSION_STYLES.length];
 
   const subject = isFemale
     ? "RAW photo, portrait of a Korean woman in her 20s"
     : "RAW photo, portrait of a Korean man in his late 20s";
+
+  if (style && STYLE_PRESETS[style]) {
+    const presets = STYLE_PRESETS[style];
+    const preset = presets[seed % presets.length];
+    const outfit = isFemale ? preset.outfitFemale : preset.outfitMale;
+
+    return [
+      subject,
+      analysisPrompt,
+      preset.expression,
+      preset.pose,
+      outfit,
+      preset.lighting,
+      "natural skin texture, visible pores, realistic skin",
+      "sharp detailed eyes, natural iris texture, catchlight",
+      "Canon 85mm f/1.4, shallow depth of field, bokeh",
+      "professional portrait, photorealistic, high detail",
+    ].join(", ");
+  }
+
+  // 기존 레거시
+  const mood = LEGACY_MOOD_STYLES[seed % LEGACY_MOOD_STYLES.length];
+  const pose = LEGACY_POSE_STYLES[(seed >> 1) % LEGACY_POSE_STYLES.length];
+  const expression = LEGACY_EXPRESSION_STYLES[(seed >> 2) % LEGACY_EXPRESSION_STYLES.length];
 
   return [
     subject,
@@ -140,7 +268,7 @@ async function generateWithPollinations(prompt: string, seed: number): Promise<s
 
 export async function POST(req: NextRequest) {
   try {
-    const { prompt, gender, sajuInfo, _randomSeed } = await req.json();
+    const { prompt, gender, sajuInfo, _randomSeed, style } = await req.json();
 
     if (!prompt) {
       return NextResponse.json({ error: "프롬프트가 없습니다." }, { status: 400 });
@@ -150,10 +278,11 @@ export async function POST(req: NextRequest) {
     const info = sajuInfo as SajuInfo;
     // _randomSeed가 있으면 재생성 요청 → 다른 이미지 생성
     const seed = _randomSeed ?? getSajuSeed(info, spouseGender);
+    const imageStyle = (style as ImageStyle) || undefined;
 
     // GPT Image용 (자연어 서술형) / Pollinations용 (태그 형식) 프롬프트 분리
-    const gptPrompt = buildGPTImagePrompt(spouseGender, prompt, seed);
-    const fluxPrompt = buildFluxPrompt(spouseGender, prompt, seed);
+    const gptPrompt = buildGPTImagePrompt(spouseGender, prompt, seed, imageStyle);
+    const fluxPrompt = buildFluxPrompt(spouseGender, prompt, seed, imageStyle);
 
     console.log("Image prompt preview:", gptPrompt.slice(0, 200));
     console.log("Seed:", seed);

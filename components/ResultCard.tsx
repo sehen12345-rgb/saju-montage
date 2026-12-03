@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import { useSession } from "next-auth/react";
 import type { GenerateResult, SajuAnalysis, SelfSajuAnalysis } from "@/lib/types";
 import SelfSajuSection from "./SelfSajuSection";
-import { isPaidForSaju, savePaidRecord, makeProductHash, PRICE_INDIVIDUAL, PRICE_BUNDLE } from "@/lib/paymentStorage";
+import { isPaidForSaju, savePaidRecord, makeProductHash, PRICE_INDIVIDUAL, PRICE_BUNDLE, PRICE_STYLE, isStylePaid, saveStylePaidRecord, makeSajuHash } from "@/lib/paymentStorage";
 import { requestTossPayment } from "@/lib/tossPayments";
 
 // ── 인스타그램 스토리 이미지 생성 (9:16 Canvas) ────────────
@@ -223,7 +223,7 @@ async function createStoryBlob(imageUrl: string, analysis: SajuAnalysis): Promis
 }
 
 // ── 카카오톡/SNS 공유 카드 이미지 (1200×630 OG 사이즈) ────────────
-async function createShareCardBlob(imageUrl: string, analysis: SajuAnalysis, name: string): Promise<Blob> {
+async function createShareCardBlob(imageUrl: string, analysis: SajuAnalysis, name: string, styleLabel?: string): Promise<Blob> {
   const W = 1200, H = 630;
   const canvas = document.createElement("canvas");
   canvas.width = W;
@@ -344,7 +344,7 @@ async function createShareCardBlob(imageUrl: string, analysis: SajuAnalysis, nam
   ctx.fillStyle = "#ffffff";
   ctx.font = "bold 36px 'Apple SD Gothic Neo', 'Malgun Gothic', sans-serif";
   ctx.textAlign = "left";
-  const titleText = `${name}님의 운명의 상대`;
+  const titleText = styleLabel ? `${name}님의 운명의 상대 — ${styleLabel}` : `${name}님의 운명의 상대`;
   ctx.fillText(titleText, TX, ty);
   ty += 55;
 
@@ -758,6 +758,22 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
   const [storyToast, setStoryToast] = useState<string | null>(null);
   const [shareCardUrl, setShareCardUrl] = useState<string | null>(null);
   const [shareUploading, setShareUploading] = useState(false);
+  // ── 스타일 관련 state ──
+  type ImageStyle = "firstMeet" | "date" | "propose";
+  const STYLES: { key: ImageStyle; icon: string; label: string }[] = [
+    { key: "firstMeet", icon: "🌸", label: "첫 만남" },
+    { key: "date", icon: "💕", label: "데이트" },
+    { key: "propose", icon: "💍", label: "프로포즈" },
+  ];
+  const [activeStyle, setActiveStyle] = useState<ImageStyle>("firstMeet");
+  const [styleImages, setStyleImages] = useState<Partial<Record<ImageStyle, string>>>({});
+  const [styleLoading, setStyleLoading] = useState<ImageStyle | null>(null);
+  const [showStylePayModal, setShowStylePayModal] = useState<ImageStyle | null>(null);
+  const sajuHash = makeSajuHash(
+    analysis.sajuInfo.yearPillar, analysis.sajuInfo.monthPillar,
+    analysis.sajuInfo.dayPillar, analysis.sajuInfo.hourPillar,
+    result.gender ?? "male",
+  );
   const [paid, setPaid] = useState(result.paid ?? false);
   const [showModal, setShowModal] = useState(false);
   const [justUnlocked, setJustUnlocked] = useState(false);
@@ -915,19 +931,21 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
     setDownloading(true);
     try {
       let blob: Blob;
-      if (imageUrl.startsWith("data:")) {
-        const res = await fetch(imageUrl);
+      const dlUrl = activeImageUrl;
+      if (dlUrl.startsWith("data:")) {
+        const res = await fetch(dlUrl);
         blob = await res.blob();
       } else {
-        const proxyRes = await fetch(`/api/proxy-image?url=${encodeURIComponent(imageUrl)}`);
+        const proxyRes = await fetch(`/api/proxy-image?url=${encodeURIComponent(dlUrl)}`);
         if (!proxyRes.ok) throw new Error("다운로드 실패");
         blob = await proxyRes.blob();
       }
       const ext = blob.type.includes("svg") ? "svg" : blob.type.includes("png") ? "png" : "jpg";
+      const styleSuffix = activeStyle === "firstMeet" ? "첫만남" : activeStyle === "date" ? "데이트" : "프로포즈";
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `배우자_초상화.${ext}`;
+      a.download = `배우자_초상화_${styleSuffix}.${ext}`;
       a.click();
       URL.revokeObjectURL(url);
     } catch {
@@ -948,7 +966,7 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
     setStorySharing(true);
     setStoryToast(null);
     try {
-      const blob = await createStoryBlob(imageUrl, analysis);
+      const blob = await createStoryBlob(activeImageUrl, analysis);
       const file = new File([blob], "사주_배우자_스토리.jpg", { type: "image/jpeg" });
 
       // 1순위: Web Share API (파일 공유 지원 시 — 모바일 Chrome/Safari)
@@ -1008,7 +1026,9 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
     if (shareCardUrl) return shareCardUrl;
     try {
       setShareUploading(true);
-      const blob = await createShareCardBlob(imageUrl, analysis, result.name);
+      const currentStyleLabel = STYLES.find(s => s.key === activeStyle);
+      const styleText = currentStyleLabel ? `${currentStyleLabel.icon} ${currentStyleLabel.label}` : undefined;
+      const blob = await createShareCardBlob(activeImageUrl, analysis, result.name, styleText);
       const url = await uploadShareCard(blob);
       setShareCardUrl(url);
       return url;
@@ -1038,7 +1058,7 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
         Kakao.Share.sendDefault({
           objectType: "feed",
           content: {
-            title: `${result.name}님의 운명의 상대를 찾았습니다 🔮`,
+            title: `${result.name}님의 운명의 상대${activeStyle !== "firstMeet" ? ` — ${STYLES.find(s => s.key === activeStyle)?.label ?? ""} 버전` : ""} 🔮`,
             description: desc || analysis.characteristics.join(" · "),
             imageUrl: cardUrl,
             link: { mobileWebUrl: "https://naenim.com", webUrl: "https://naenim.com" },
@@ -1077,9 +1097,118 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
     }
   }
 
+  // ── 스타일 선택 핸들러 ──
+  async function handleStyleSelect(style: ImageStyle) {
+    if (style === activeStyle) return;
+    if (styleLoading) return;
+
+    // 첫 만남은 무료 (기본 이미지)
+    if (style === "firstMeet") {
+      setActiveStyle("firstMeet");
+      setShareCardUrl(null); // 스타일 변경 시 공유카드 재생성
+      return;
+    }
+
+    // 데이트/프로포즈는 결제 필요
+    if (!isStylePaid(sajuHash, style)) {
+      setShowStylePayModal(style);
+      return;
+    }
+
+    // 이미 결제 + 이미지 캐시 있으면 즉시 전환
+    if (styleImages[style]) {
+      setActiveStyle(style);
+      setShareCardUrl(null); // 스타일 변경 시 공유카드 재생성
+      return;
+    }
+
+    // 결제됨 but 이미지 없음 → 생성
+    await generateStyleImage(style);
+  }
+
+  async function generateStyleImage(style: ImageStyle) {
+    setStyleLoading(style);
+    setActiveStyle(style);
+    setShareCardUrl(null); // 스타일 변경 시 공유카드 재생성
+    try {
+      const res = await fetch("/api/generate-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: analysis.imagePrompt,
+          gender: result.gender,
+          sajuInfo: analysis.sajuInfo,
+          style,
+        }),
+      });
+      const data = await res.json();
+      if (data.imageUrl) {
+        setStyleImages(prev => ({ ...prev, [style]: data.imageUrl }));
+      }
+    } catch (err) {
+      console.error("스타일 이미지 생성 실패:", err);
+      setActiveStyle("firstMeet");
+      setShareCardUrl(null); // 실패 복귀 시에도 공유카드 재생성
+    } finally {
+      setStyleLoading(null);
+    }
+  }
+
+  async function handleStylePaySuccess(style: ImageStyle) {
+    // 결제 성공 처리 (토스 연동)
+    try {
+      const styleName = style === "date" ? "데이트 버전 몽타주" : "프로포즈 버전 몽타주";
+      await requestTossPayment({ amount: PRICE_STYLE, orderName: styleName, style });
+      // requestTossPayment는 리다이렉트하므로 여기에 도달하지 않음
+    } catch {
+      // 결제 취소/실패
+    }
+    setShowStylePayModal(null);
+  }
+
+  // 현재 활성 스타일의 이미지 URL
+  const activeImageUrl = activeStyle === "firstMeet" ? imageUrl : (styleImages[activeStyle] ?? imageUrl);
+
   return (
     <>
       {showModal && <PayModal onClose={() => setShowModal(false)} onPay={handlePaySuccess} />}
+
+      {/* ── 스타일 결제 모달 ── */}
+      {showStylePayModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md">
+          <div className="bg-[#0f0f18] border border-white/15 rounded-3xl w-full max-w-xs shadow-2xl p-6 text-center space-y-4">
+            <div className="text-5xl">
+              {showStylePayModal === "date" ? "💕" : "💍"}
+            </div>
+            <div>
+              <h3 className="text-lg font-black text-white mb-1">
+                {showStylePayModal === "date" ? "데이트 버전" : "프로포즈 버전"}
+              </h3>
+              <p className="text-sm text-gray-400 leading-relaxed">
+                {showStylePayModal === "date"
+                  ? "같이 나들이 나온 날, 화사하게 웃는 모습을 AI가 그려드려요"
+                  : "운명을 확신한 순간, 깊은 눈빛의 프로포즈 모습을 AI가 그려드려요"}
+              </p>
+            </div>
+            <div className="flex items-center justify-center gap-2">
+              <span className="text-2xl font-black text-amber-400">990원</span>
+            </div>
+            <button
+              onClick={() => handleStylePaySuccess(showStylePayModal)}
+              className="w-full py-3.5 rounded-2xl font-black text-gray-900 text-sm active:scale-95 transition-all shadow-lg"
+              style={{ backgroundColor: "#FEE500" }}
+            >
+              {showStylePayModal === "date" ? "💕" : "💍"} 990원으로 보기
+            </button>
+            <button
+              onClick={() => setShowStylePayModal(null)}
+              className="w-full py-2.5 text-gray-600 text-sm hover:text-gray-400 transition-colors"
+            >
+              나중에 볼게요
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* ── 번들 업셀 배너 (개별 결제 완료 후) ── */}
       {showBundleUpsell && (
@@ -1307,19 +1436,31 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
               {!imgError && (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
-                  src={imageUrl}
+                  src={activeImageUrl}
                   alt="AI가 생성한 배우자 초상화"
                   className={`w-full h-full object-cover transition-opacity duration-500 ${imgLoaded ? "opacity-100" : "opacity-0"}`}
                   onLoad={() => setImgLoaded(true)}
                   onError={() => setImgError(true)}
                 />
               )}
-              {imgLoaded && (
+              {/* 스타일 전환 로딩 오버레이 */}
+              {styleLoading && (
+                <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/60 backdrop-blur-sm z-10">
+                  <div className="w-10 h-10 rounded-full border-4 border-amber-200 border-t-amber-500 animate-spin" />
+                  <p className="text-amber-300 text-sm font-semibold animate-pulse">
+                    {styleLoading === "date" ? "💕 데이트 버전" : "💍 프로포즈 버전"} 생성 중...
+                  </p>
+                  <div className="w-48 h-1.5 bg-white/10 rounded-full overflow-hidden">
+                    <div className="h-full bg-amber-400 rounded-full" style={{ width: "85%", transition: "width 15s ease-out" }} />
+                  </div>
+                </div>
+              )}
+              {imgLoaded && !styleLoading && (
                 <>
                   <div className="absolute inset-0 bg-gradient-to-t from-black/40 to-transparent pointer-events-none" />
                   <div className="absolute bottom-4 left-0 right-0 flex items-center justify-center gap-3 px-4">
                     <span className="text-white text-sm font-semibold bg-black/40 px-3 py-1 rounded-full">
-                      사주로 그린 배우자 초상화
+                      {activeStyle === "firstMeet" ? "🌸 첫 만남" : activeStyle === "date" ? "💕 데이트" : "💍 프로포즈"} 버전
                     </span>
                     <button
                       onClick={handleRegenerateImage}
@@ -1332,6 +1473,46 @@ export default function ResultCard({ result, onReset, onPaid }: Props) {
                   </div>
                 </>
               )}
+            </div>
+
+            {/* ════════════════════════════════
+                스타일 선택 탭 (첫 만남/데이트/프로포즈)
+            ════════════════════════════════ */}
+            <div className="grid grid-cols-3 gap-2">
+              {STYLES.map(({ key, icon, label }) => {
+                const isActive = activeStyle === key;
+                const isPaidStyle = key === "firstMeet" || isStylePaid(sajuHash, key);
+                const isLoading = styleLoading === key;
+                return (
+                  <button
+                    key={key}
+                    onClick={() => handleStyleSelect(key)}
+                    disabled={isLoading}
+                    className={`relative py-3 px-2 rounded-xl text-center transition-all active:scale-95 ${
+                      isActive
+                        ? "bg-gradient-to-br from-amber-500/20 to-rose-500/20 border-2 border-amber-400/60 shadow-lg"
+                        : "bg-white/5 border border-white/10 hover:bg-white/10"
+                    }`}
+                  >
+                    <div className={`text-xl mb-0.5 ${isActive ? "" : "opacity-50"}`}>
+                      {isLoading ? <span className="inline-block animate-spin">⏳</span> : icon}
+                    </div>
+                    <div className={`text-xs font-bold ${isActive ? "text-amber-300" : "text-gray-400"}`}>
+                      {label}
+                    </div>
+                    {!isPaidStyle && !isActive && (
+                      <span className="absolute -top-1 -right-1 bg-rose-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full">
+                        990원
+                      </span>
+                    )}
+                    {isPaidStyle && key !== "firstMeet" && !styleImages[key] && !isActive && (
+                      <span className="absolute -top-1 -right-1 bg-amber-500 text-white text-[9px] font-bold px-1.5 py-0.5 rounded-full animate-pulse">
+                        NEW
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
             {/* ════════════════════════════════

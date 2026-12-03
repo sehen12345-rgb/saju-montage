@@ -7,8 +7,10 @@
 export const PRICE_INDIVIDUAL = 1900;   // 개별 상품 1개
 export const PRICE_BUNDLE = 4900;       // 3개 묶음
 export const PRICE_SELF = 990;          // 나의 사주 분석
+export const PRICE_STYLE = 990;        // 추가 스타일 이미지 (데이트/프로포즈)
 
 const STORAGE_KEY = "saju_paid_v1";
+const STYLE_STORAGE_KEY = "saju_style_paid_v1";
 const BUNDLE_STORAGE_KEY = "saju_bundle_paid_v1";
 
 interface PaidRecord {
@@ -65,6 +67,24 @@ export function makeSajuHash(yearPillar: string, monthPillar: string, dayPillar:
     hash = hash & hash;
   }
   return Math.abs(hash).toString(36);
+}
+
+/** 스타일 결제 저장 (사주해시 + 스타일명) */
+export function saveStylePaidRecord(sajuHash: string, style: string, orderId: string) {
+  try {
+    const key = `${sajuHash}_${style}`;
+    const records = getRecords(STYLE_STORAGE_KEY).filter((r) => r.sajuHash !== key);
+    records.push({ sajuHash: key, orderId, paidAt: Date.now() });
+    localStorage.setItem(STYLE_STORAGE_KEY, JSON.stringify(records));
+  } catch (e) {
+    console.error("saveStylePaidRecord 오류:", e);
+  }
+}
+
+/** 스타일 결제 여부 확인 */
+export function isStylePaid(sajuHash: string, style: string): boolean {
+  const key = `${sajuHash}_${style}`;
+  return getRecords(STYLE_STORAGE_KEY).some((r) => r.sajuHash === key);
 }
 
 /** 사주 4기둥 + 성별 + 상품유형으로 해시 생성 */

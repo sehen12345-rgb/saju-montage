@@ -14,10 +14,12 @@ export async function requestTossPayment({
   amount,
   orderName,
   isBundle = false,
+  style,
 }: {
   amount: number;
   orderName: string;
   isBundle?: boolean;
+  style?: string;
 }): Promise<void> {
   if (typeof window === "undefined") {
     throw new Error("결제는 브라우저에서만 가능합니다.");
@@ -47,7 +49,11 @@ export async function requestTossPayment({
 
   const orderId = generateOrderId();
   const origin = window.location.origin;
-  const successUrl = `${origin}/payment/success${isBundle ? "?bundle=1" : ""}`;
+  const successParams = new URLSearchParams();
+  if (isBundle) successParams.set("bundle", "1");
+  if (style) successParams.set("style", style);
+  const qs = successParams.toString();
+  const successUrl = `${origin}/payment/success${qs ? `?${qs}` : ""}`;
   const failUrl = `${origin}/payment/fail`;
 
   try {

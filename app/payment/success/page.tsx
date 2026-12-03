@@ -2,7 +2,7 @@
 
 import { useEffect, useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { savePaidRecord, saveBundlePaidRecord, makeProductHash, makeSajuHash } from "@/lib/paymentStorage";
+import { savePaidRecord, saveBundlePaidRecord, saveStylePaidRecord, makeProductHash, makeSajuHash } from "@/lib/paymentStorage";
 
 function PaymentSuccessContent() {
   const router = useRouter();
@@ -15,6 +15,7 @@ function PaymentSuccessContent() {
     const orderId = searchParams.get("orderId");
     const amount = searchParams.get("amount");
     const isBundle = searchParams.get("bundle") === "1";
+    const styleParam = searchParams.get("style"); // "date" | "propose" | null
 
     if (!paymentKey || !orderId || !amount) {
       setErrorMsg("결제 정보가 올바르지 않습니다.");
@@ -46,7 +47,12 @@ function PaymentSuccessContent() {
               if (parsed.analysis?.sajuInfo && orderId) {
                 const { yearPillar, monthPillar, dayPillar, hourPillar } = parsed.analysis.sajuInfo;
                 const gender = parsed.gender ?? "male";
-                if (isBundle) {
+
+                if (styleParam) {
+                  // 스타일 이미지 추가 결제 (990원)
+                  const baseHash = makeSajuHash(yearPillar, monthPillar, dayPillar, hourPillar, gender);
+                  saveStylePaidRecord(baseHash, styleParam, orderId);
+                } else if (isBundle) {
                   for (const pt of ["spouse", "guardian", "enemy"]) {
                     const hash = makeProductHash(yearPillar, monthPillar, dayPillar, hourPillar, gender, pt);
                     savePaidRecord(hash, orderId);
