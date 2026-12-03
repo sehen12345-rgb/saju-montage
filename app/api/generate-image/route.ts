@@ -138,131 +138,6 @@ async function generateWithPollinations(prompt: string, seed: number): Promise<s
   return `data:${contentType};base64,${base64}`;
 }
 
-// ── HuggingFace FLUX (무료 토큰) ──────────────────────────
-async function generateWithHuggingFace(prompt: string): Promise<string> {
-  const models = [
-    "black-forest-labs/FLUX.1-schnell",
-    "stabilityai/stable-diffusion-xl-base-1.0",
-  ];
-
-  for (const model of models) {
-    try {
-      const res = await fetch(
-        `https://api-inference.huggingface.co/models/${model}`,
-        {
-          method: "POST",
-          headers: {
-            Authorization: `Bearer ${process.env.HF_TOKEN}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            inputs: prompt,
-            parameters: {
-              num_inference_steps: model.includes("flux") ? 4 : 30,
-              width: 768,
-              height: 1024,
-              guidance_scale: 7.5,
-            },
-          }),
-          signal: AbortSignal.timeout(40_000),
-        }
-      );
-
-      if (res.status === 503 || res.status === 429) continue;
-      if (!res.ok) { console.warn(`HF ${model} error ${res.status}`); continue; }
-
-      const contentType = res.headers.get("content-type") ?? "image/jpeg";
-      if (contentType.includes("application/json")) continue;
-
-      const buffer = await res.arrayBuffer();
-      if (buffer.byteLength < 1000) continue;
-
-      const base64 = Buffer.from(buffer).toString("base64");
-      return `data:${contentType};base64,${base64}`;
-    } catch (e) {
-      console.warn(`HF ${model} failed:`, e);
-      continue;
-    }
-  }
-
-  throw new Error("HuggingFace 이미지 생성에 실패했습니다.");
-}
-
-// ── Stable Horde (무료, 느림) ─────────────────────────────
-async function generateWithStableHorde(prompt: string, seed: number): Promise<string> {
-  const submitRes = await fetch("https://stablehorde.net/api/v2/generate/async", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "apikey": "0000000000",
-      "Client-Agent": "saju-montage:1.0:anonymous",
-    },
-    body: JSON.stringify({
-      prompt: `${prompt} ### ${NEGATIVE_PROMPT}`,
-      params: {
-        sampler_name: "k_dpmpp_2m",
-        cfg_scale: 8,
-        steps: 35,
-        width: 512,
-        height: 768,
-        n: 1,
-        karras: true,
-        seed,
-      },
-      models: ["Realistic Vision", "Dreamshaper"],
-      r2: true,
-      shared: false,
-      trusted_workers: false,
-      slow_workers: true,
-    }),
-    signal: AbortSignal.timeout(15_000),
-  });
-
-  if (!submitRes.ok) throw new Error(`Stable Horde 제출 실패: ${submitRes.status}`);
-
-  const { id } = await submitRes.json() as { id: string };
-  if (!id) throw new Error("Stable Horde: job ID 없음");
-
-  const maxWait = 150_000;
-  const startTime = Date.now();
-
-  while (Date.now() - startTime < maxWait) {
-    await new Promise((r) => setTimeout(r, 3_000));
-
-    const checkRes = await fetch(
-      `https://stablehorde.net/api/v2/generate/check/${id}`,
-      { signal: AbortSignal.timeout(10_000) }
-    ).catch(() => null);
-    if (!checkRes?.ok) continue;
-
-    const check = await checkRes.json() as { done: boolean; faulted: boolean };
-    if (check.faulted) throw new Error("Stable Horde: 생성 실패");
-    if (!check.done) continue;
-
-    const statusRes = await fetch(
-      `https://stablehorde.net/api/v2/generate/status/${id}`,
-      { signal: AbortSignal.timeout(10_000) }
-    );
-    if (!statusRes.ok) throw new Error("Stable Horde: 결과 가져오기 실패");
-
-    const status = await statusRes.json() as {
-      generations: Array<{ img: string; censored: boolean; state: string }>;
-    };
-    const gen = status.generations?.[0];
-    if (!gen || gen.censored || gen.state !== "ok") throw new Error("Stable Horde: 유효한 이미지 없음");
-
-    const imgRes = await fetch(gen.img, { signal: AbortSignal.timeout(30_000) });
-    if (!imgRes.ok) throw new Error("Stable Horde: 이미지 다운로드 실패");
-
-    const buffer = await imgRes.arrayBuffer();
-    const contentType = imgRes.headers.get("content-type") ?? "image/webp";
-    const base64 = Buffer.from(buffer).toString("base64");
-    return `data:${contentType};base64,${base64}`;
-  }
-
-  throw new Error("Stable Horde: 시간 초과");
-}
-
 export async function POST(req: NextRequest) {
   try {
     const { prompt, gender, sajuInfo, _randomSeed } = await req.json();
@@ -280,32 +155,35 @@ export async function POST(req: NextRequest) {
     const gptPrompt = buildGPTImagePrompt(spouseGender, prompt, seed);
     const fluxPrompt = buildFluxPrompt(spouseGender, prompt, seed);
 
-    console.log("GPT Image prompt:", gptPrompt.slice(0, 200));
+    console.log("Image prompt preview:", gptPrompt.slice(0, 200));
     console.log("Seed:", seed);
 
     // ── 1순위: OpenAI GPT Image (최고품질) ──
-    // 모델당 15s timeout → 최대 2회 시도 = 30s, Pollinations 25s → 총 최대 55s < 60s
+    // 모델당 20s timeout → 최대 2회 시도 = 40s, Pollinations 15s → 총 최대 55s < 60s
     if (!isKeyPlaceholder(process.env.OPENAI_API_KEY)) {
-      const imageModels = ["gpt-image-2.6-flare", "gpt-image-2.6-sunburst", "gpt-image-1"];
-      // GPT Image는 긴 자연어 설명에 강함 — 1500자까지 허용
+      // 실제 사용 가능한 OpenAI 이미지 모델 (2026 기준)
+      const imageModels = ["gpt-image-1", "dall-e-3"];
       const trimmedPrompt = gptPrompt.length > 1500 ? gptPrompt.slice(0, 1500) : gptPrompt;
       const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
 
       for (const imgModel of imageModels) {
         try {
-          // 15s per-model timeout (SDK는 AbortSignal 미지원 → Promise.race 사용)
           const generateParams: Record<string, unknown> = {
             model: imgModel,
             prompt: trimmedPrompt,
             n: 1,
             size: "1024x1024",
           };
-          // gpt-image-2.6/1 은 quality 지원
-          if (!imgModel.startsWith("dall-e")) generateParams.quality = "high";
+          // gpt-image-1은 quality 지원, dall-e-3은 style 지원
+          if (imgModel === "gpt-image-1") {
+            generateParams.quality = "high";
+          } else if (imgModel === "dall-e-3") {
+            generateParams.quality = "hd";
+          }
 
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const timeoutPromise = new Promise<never>((_, reject) =>
-            setTimeout(() => reject(new Error("OpenAI 15s timeout")), 15_000)
+            setTimeout(() => reject(new Error("OpenAI 20s timeout")), 20_000)
           );
           // eslint-disable-next-line @typescript-eslint/no-explicit-any
           const response = await Promise.race([

@@ -12,7 +12,7 @@ import type {
   CompatibilityScores, MeetTiming, Timeline, BodySpec,
 } from "./types";
 import {
-  ManseryeokData, SipShin, jiElement, isSaeng, isGeuk,
+  ManseryeokData, SipShin, jiElement, ganElement, isSaeng, isGeuk,
 } from "./manseryeok";
 
 // ─────────────────────────────────────────────────────────────
@@ -377,9 +377,33 @@ const FAVORITE_BY_JIJI: Record<string, SajuAnalysis["favoriteThings"]> = {
   해: { food: "해산물 샤브샤브·아시안 누들·간장게장",   music: "앰비언트·Lo-fi·시네마 OST",    movie: "판타지·예술 다큐·철학 영화",    place: "도서관·해변 카페·명상 센터" },
 };
 
+// 월지 기반 보조 음식/장소 (일지 base에 혼합)
+const FOOD_EXTRA: Record<string, string> = {
+  木: "·건강 샐러드", 火: "·매콤한 양념 요리", 土: "·따끈한 국밥류",
+  金: "·정갈한 코스 요리", 水: "·해산물 요리",
+};
+const PLACE_EXTRA: Record<string, string> = {
+  木: "·공원 산책로", 火: "·핫한 팝업스토어", 土: "·로컬 카페",
+  金: "·백화점·쇼핑몰", 水: "·강변·해변 산책",
+};
+
 export function deriveFavoriteThings(d: ManseryeokData): SajuAnalysis["favoriteThings"] {
   const dayJi = d.sajuInfo.dayPillar?.[1] ?? "";
-  return FAVORITE_BY_JIJI[dayJi] ?? FAVORITE_BY_JIJI.축;
+  const fallback: SajuAnalysis["favoriteThings"] = { food: "한정식·집밥·따뜻한 국물 요리", music: "발라드·OST·잔잔한 피아노곡", movie: "가족 드라마·휴먼 다큐", place: "전통 한옥·카페·고즈넉한 마을" };
+  const base = FAVORITE_BY_JIJI[dayJi] ?? fallback;
+
+  // 월지 오행으로 음식·장소에 변주 추가
+  const monthBranch = d.sajuInfo.monthPillar?.[1] ?? "";
+  const monthElem = jiElement(monthBranch);
+  const foodExtra = FOOD_EXTRA[monthElem] ?? "";
+  const placeExtra = PLACE_EXTRA[monthElem] ?? "";
+
+  return {
+    food: base.food + foodExtra,
+    music: base.music,
+    movie: base.movie,
+    place: base.place + placeExtra,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────
@@ -490,9 +514,65 @@ const BODY_BY_JIJI: Record<string, BodySpec> = {
   해: { height: "165~173cm",  figure: "유연하고 부드러운 곡선형 체형",     fashion: "레이어드·오버사이즈·보헤미안",         vibe: "몽환적이고 자유로운 예술가 분위기" },
 };
 
+// 월간 오행별 패션 변주 (일지 base에 오버레이)
+const FASHION_MODIFIER: Record<string, string> = {
+  木: " + 그린·어스톤 포인트",
+  火: " + 레드·오렌지 포인트 아이템",
+  土: " + 베이지·카멜 톤 믹스",
+  金: " + 실버 액세서리·모노톤",
+  水: " + 네이비·딥블루 포인트",
+};
+
+// 년간 오행별 분위기 변주
+const VIBE_MODIFIER: Record<string, string> = {
+  木: ", 자연 친화적인 느낌이 더해진",
+  火: ", 열정적이고 화사한 느낌이 더해진",
+  土: ", 안정적이고 편안한 느낌이 더해진",
+  金: ", 세련되고 도시적인 느낌이 더해진",
+  水: ", 신비롭고 깊이 있는 느낌이 더해진",
+};
+
+// 키 범위 미세 조정 (월지 오행 기반)
+const HEIGHT_OFFSET: Record<string, number> = {
+  木: 2, 火: 1, 土: 0, 金: -1, 水: -1,
+};
+
 export function deriveBodySpec(d: ManseryeokData): BodySpec {
   const dayJi = d.sajuInfo.dayPillar?.[1] ?? "";
-  return BODY_BY_JIJI[dayJi] ?? BODY_BY_JIJI.축;
+  const base = BODY_BY_JIJI[dayJi] ?? BODY_BY_JIJI.축;
+
+  // 월간 오행으로 패션 변주
+  const monthStem = d.sajuInfo.monthPillar?.[0] ?? "";
+  const monthStemElement = ganElement(monthStem);
+  const fashionMod = FASHION_MODIFIER[monthStemElement] ?? "";
+
+  // 년간 오행으로 분위기 변주
+  const yearStem = d.sajuInfo.yearPillar?.[0] ?? "";
+  const yearStemElement = ganElement(yearStem);
+  const vibeMod = VIBE_MODIFIER[yearStemElement] ?? "";
+
+  // 월지 오행으로 키 미세 조정
+  const monthBranch = d.sajuInfo.monthPillar?.[1] ?? "";
+  const monthBranchElement = jiElement(monthBranch);
+  const hOffset = HEIGHT_OFFSET[monthBranchElement] ?? 0;
+
+  // 키 범위 조정
+  let height = base.height;
+  if (hOffset !== 0) {
+    const match = base.height.match(/(\d+)~(\d+)cm/);
+    if (match) {
+      const lo = parseInt(match[1]) + hOffset;
+      const hi = parseInt(match[2]) + hOffset;
+      height = `${lo}~${hi}cm`;
+    }
+  }
+
+  return {
+    height,
+    figure: base.figure,
+    fashion: base.fashion + fashionMod,
+    vibe: base.vibe + vibeMod,
+  };
 }
 
 // ─────────────────────────────────────────────────────────────
