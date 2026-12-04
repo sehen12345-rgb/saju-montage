@@ -35,8 +35,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   },
   providers: [
     Kakao({
-      clientId: process.env.KAKAO_CLIENT_ID ?? "",
-      clientSecret: process.env.KAKAO_CLIENT_SECRET ?? "",
+      clientId: process.env.KAKAO_CLIENT_ID?.trim() ?? "",
+      clientSecret: process.env.KAKAO_CLIENT_SECRET?.trim() ?? "",
       authorization: {
         url: "https://kauth.kakao.com/oauth/authorize",
         params: {
@@ -58,12 +58,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
     Naver({
-      clientId: process.env.NAVER_CLIENT_ID ?? "",
-      clientSecret: process.env.NAVER_CLIENT_SECRET ?? "",
+      clientId: process.env.NAVER_CLIENT_ID?.trim() ?? "",
+      clientSecret: process.env.NAVER_CLIENT_SECRET?.trim() ?? "",
     }),
     Google({
-      clientId: process.env.GOOGLE_CLIENT_ID ?? "",
-      clientSecret: process.env.GOOGLE_CLIENT_SECRET ?? "",
+      clientId: process.env.GOOGLE_CLIENT_ID?.trim() ?? "",
+      clientSecret: process.env.GOOGLE_CLIENT_SECRET?.trim() ?? "",
     }),
     Credentials({
       id: "emailcreds",
@@ -79,7 +79,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       },
     }),
   ],
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: process.env.NEXTAUTH_SECRET?.trim(),
   session: { strategy: "jwt" },
   callbacks: {
     session({ session, token }) {

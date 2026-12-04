@@ -26,7 +26,7 @@ async function generateSelfNarrativeWithClaude(
   manseryeokContext: string,
   sajuContext: string,
 ): Promise<NarrativeResult | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
 
   try {

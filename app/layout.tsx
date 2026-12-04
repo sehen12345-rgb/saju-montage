@@ -8,7 +8,7 @@ import Footer from "@/components/Footer";
 export const metadata: Metadata = {
   metadataBase: new URL("https://naenim.com"),
   title: "내님은누구 | 사주로 보는 배우자·귀인·웬수 AI 분석",
-  description: "사주팔자 8글자로 운명의 상대 얼굴을 AI가 직접 그립니다 🔮 배우자 몽타주 + 이름 힌트 + 귀인·웬수 완전 분석. 43,500명이 이미 확인했어요.",
+  description: "사주팔자 8글자로 운명의 상대 얼굴을 AI가 직접 그립니다 🔮 배우자 몽타주 + 이름 힌트 + 귀인·웬수 완전 분석. 만세력 기반 정밀 사주 해석.",
   openGraph: {
     title: "내 사주 안에 이미 그 사람이 있습니다 👀",
     description: "사주팔자로 보는 운명의 상대 · 귀인 · 웬수 🔮 AI가 그려주는 배우자 몽타주 + 이름 첫 글자 힌트. 소름돋는 정확도.",
@@ -20,7 +20,7 @@ export const metadata: Metadata = {
   twitter: {
     card: "summary_large_image",
     title: "내님은누구 👀 — 사주로 보는 운명의 상대",
-    description: "사주팔자로 그린 배우자 AI 몽타주 + 이름 힌트. 43,500명이 이미 확인 🔮",
+    description: "사주팔자로 그린 배우자 AI 몽타주 + 이름 힌트. 만세력 기반 정밀 분석 🔮",
   },
   keywords: ["사주", "배우자", "몽타주", "운명", "궁합", "사주팔자", "AI", "이미지생성", "귀인", "웬수", "사주분석"],
 };

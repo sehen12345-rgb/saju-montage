@@ -22,7 +22,7 @@ async function generateEnemyNarrativeWithClaude(
   manseryeokContext: string,
   sajuContext: string,
 ): Promise<Partial<EnemyAnalysis> | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
 
   try {
@@ -118,7 +118,7 @@ async function generateEnemySelfDeepWithBridge(
   manseryeokContext: string,
   sajuContext: string,
 ): Promise<SajuDeepSectionWithBridge[] | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
 
   try {

@@ -293,7 +293,7 @@ export async function POST(req: NextRequest) {
       // 실제 사용 가능한 OpenAI 이미지 모델 (2026 기준)
       const imageModels = ["gpt-image-1", "dall-e-3"];
       const trimmedPrompt = gptPrompt.length > 1500 ? gptPrompt.slice(0, 1500) : gptPrompt;
-      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY });
+      const openai = new OpenAI({ apiKey: process.env.OPENAI_API_KEY?.trim() });
 
       for (const imgModel of imageModels) {
         try {

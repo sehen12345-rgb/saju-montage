@@ -140,16 +140,16 @@ export default function OGImage() {
             display: "flex", alignItems: "center", gap: 24,
           }}>
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <span style={{ fontSize: 28, fontWeight: 900, color: "#fbbf24" }}>43,500+</span>
-              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.35)", fontWeight: 500 }}>분석 완료</span>
+              <span style={{ fontSize: 28, fontWeight: 900, color: "#fbbf24" }}>만세력</span>
+              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.35)", fontWeight: 500 }}>정밀 계산</span>
             </div>
             <div style={{
               width: 1, height: 36,
               background: "rgba(255,255,255,0.1)", display: "flex",
             }} />
             <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
-              <span style={{ fontSize: 28, fontWeight: 900, color: "#fbbf24" }}>97%</span>
-              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.35)", fontWeight: 500 }}>만족도</span>
+              <span style={{ fontSize: 28, fontWeight: 900, color: "#fbbf24" }}>AI</span>
+              <span style={{ fontSize: 13, color: "rgba(255,255,255,0.35)", fontWeight: 500 }}>사주 해석</span>
             </div>
             <div style={{
               width: 1, height: 36,

@@ -8,10 +8,10 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "필수 파라미터 누락" }, { status: 400 });
     }
 
-    const secretKey = process.env.TOSS_SECRET_KEY;
-    // 테스트/데모 모드: TOSS_SECRET_KEY가 없거나 플레이스홀더면 성공 처리
+    const secretKey = process.env.TOSS_SECRET_KEY?.trim();
     if (!secretKey || secretKey === "your_toss_secret_key_here") {
-      return NextResponse.json({ success: true, payment: { orderId, amount, method: "demo" } });
+      console.error("TOSS_SECRET_KEY 미설정 — 결제 확인 불가");
+      return NextResponse.json({ success: false, error: "결제 시스템 설정 오류입니다. 관리자에게 문의해주세요." }, { status: 500 });
     }
 
     const encoded = Buffer.from(`${secretKey}:`).toString("base64");

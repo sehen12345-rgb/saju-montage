@@ -102,7 +102,6 @@ const PRODUCTS = [
 export default function Home() {
   const router = useRouter();
   const [reviewIdx, setReviewIdx] = useState(0);
-  const [count, setCount] = useState(43512);
   const [timeLeft, setTimeLeft] = useState({ h: 0, m: 0, s: 0 });
   const [openPrinciple, setOpenPrinciple] = useState<number | null>(null);
   const [activeTab, setActiveTab] = useState<"spouse" | "guardian" | "enemy">("spouse");
@@ -111,11 +110,6 @@ export default function Home() {
 
   useEffect(() => {
     const t = setInterval(() => setReviewIdx((i) => (i + 1) % REVIEWS.length), 4500);
-    return () => clearInterval(t);
-  }, []);
-
-  useEffect(() => {
-    const t = setInterval(() => setCount((c) => c + Math.floor(Math.random() * 2)), 9000);
     return () => clearInterval(t);
   }, []);
 
@@ -160,7 +154,7 @@ export default function Home() {
             {/* 실시간 배지 */}
             <div className="inline-flex items-center gap-2 bg-white/[0.04] border border-white/[0.08] rounded-full px-3.5 py-1.5 text-[11px] text-gray-400 mb-5">
               <span className="w-1.5 h-1.5 rounded-full bg-green-400 animate-pulse" />
-              지금 <span className="text-white font-bold">{count.toLocaleString()}명</span> 분석 완료
+              AI 사주 분석 <span className="text-white font-bold">서비스 운영 중</span>
             </div>
 
             {/* 메인 태극 심볼 */}
@@ -188,9 +182,9 @@ export default function Home() {
             {/* 통계 */}
             <div className="grid grid-cols-3 gap-2.5 mb-6">
               {[
-                { value: "43,500+", label: "분석 완료" },
-                { value: "97%", label: "만족도" },
-                { value: "4.9★", label: "평점" },
+                { value: "만세력", label: "정밀 계산" },
+                { value: "AI", label: "사주 해석" },
+                { value: "1분", label: "즉시 결과" },
               ].map((s) => (
                 <div key={s.label} className="bg-white/[0.03] border border-white/[0.06] rounded-2xl py-3">
                   <div className="text-base font-black text-gold-gradient">{s.value}</div>

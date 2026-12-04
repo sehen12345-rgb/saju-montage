@@ -80,7 +80,7 @@ async function generateCharacterNarrative(
   base: ReturnType<typeof buildSpouseAnalysisBase>,
   manseryeokContext: string, sajuContext: string,
 ): Promise<Partial<SajuAnalysis> | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
 
   try {
@@ -134,7 +134,7 @@ async function generateStoryNarrative(
   base: ReturnType<typeof buildSpouseAnalysisBase>,
   manseryeokContext: string, sajuContext: string,
 ): Promise<Partial<SajuAnalysis> | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
 
   try {
@@ -213,7 +213,7 @@ async function generateSelfDeepWithBridge(
   manseryeokContext: string,
   sajuContext: string,
 ): Promise<SajuDeepSectionWithBridge[] | null> {
-  const apiKey = process.env.ANTHROPIC_API_KEY;
+  const apiKey = process.env.ANTHROPIC_API_KEY?.trim();
   if (!apiKey || apiKey === "your_anthropic_api_key_here") return null;
 
   try {
